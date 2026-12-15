@@ -4,6 +4,8 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.deanxworld.domain.model.ArtifactFormat
+import com.deanxworld.domain.model.ArtifactStatus
 import com.deanxworld.domain.model.CommandIntent
 import com.deanxworld.domain.model.CommandStatus
 import com.deanxworld.domain.model.MethodStyle
@@ -154,4 +156,29 @@ data class ProphetCommandEntity(
     val artifact: String?,
     val createdAtWorldMs: Long,
     val completedAtWorldMs: Long?,
+    // v4
+    val parentCommandId: Long?,
+    val artifactStatus: ArtifactStatus,
+)
+
+@Entity(tableName = "artifact", indices = [Index("commandId")])
+data class ArtifactEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val commandId: Long,
+    val version: Int,
+    val title: String,
+    val format: ArtifactFormat,
+    val content: String,
+    val source: String,
+    val critique: String?,
+    val createdAtWorldMs: Long,
+)
+
+@Entity(tableName = "divine_preference")
+data class DivinePreferenceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val rule: String,
+    val sourceCommandId: Long?,
+    val createdAtWorldMs: Long,
+    val active: Boolean,
 )

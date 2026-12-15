@@ -1,9 +1,18 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+// Phase 4: the Gemini key lives only in the gitignored local.properties (GEMINI_API_KEY=...).
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val geminiApiKey: String = (localProps.getProperty("GEMINI_API_KEY") ?: "").trim()
 
 android {
     namespace = "com.deanxworld"
@@ -13,9 +22,10 @@ android {
         applicationId = "com.deanxworld"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0-phase3"
+        versionCode = 4
+        versionName = "0.4.0-phase4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GEMINI_API_KEY", "\"" + geminiApiKey.replace("\"", "") + "\"")
     }
 
     // Room's exported schemas feed MigrationTestHelper in on-device tests.
@@ -39,6 +49,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -69,6 +80,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Real org.json for JVM tests of the Gemini protocol (Android ships its own at runtime).
+    testImplementation("org.json:json:20240303")
 
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.androidx.test.runner)

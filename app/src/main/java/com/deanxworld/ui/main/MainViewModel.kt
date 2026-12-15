@@ -6,17 +6,25 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.deanxworld.DeanWorldApp
+import com.deanxworld.data.prophet.ProphetSettings
 import com.deanxworld.di.AppContainer
+import com.deanxworld.domain.model.Artifact
+import com.deanxworld.domain.model.DivinePreference
 import com.deanxworld.domain.model.ProphetCommand
 import com.deanxworld.domain.model.SimEvent
 import com.deanxworld.domain.model.WorldSnapshot
+import com.deanxworld.domain.prophet.ProphetContext
+import com.deanxworld.domain.prophet.ProphetStatus
 import com.deanxworld.domain.usecase.DigestUseCase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -30,33 +38,66 @@ data class MainUiState(
     val digest: DigestUseCase.Digest? = null,
     val lastReply: ProphetCommand? = null,
     val sending: Boolean = false,
+    // Phase 4
+    val preferences: List<DivinePreference> = emptyList(),
+    val openCommandId: Long? = null,
+    val openArtifacts: List<Artifact> = emptyList(),
+    val notice: String? = null,
 )
 
-/** Drives the whole app: offline catch-up on start, live ticks, the digest and decrees. */
+/** Drives the whole app: offline catch-up on start, live ticks, the digest, decrees and finished works. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val digest = MutableStateFlow<DigestUseCase.Digest?>(null)
     private val reply = MutableStateFlow<ProphetCommand?>(null)
     private val sending = MutableStateFlow(false)
+    private val openCommand = MutableStateFlow<Long?>(null)
+    private val notice = MutableStateFlow<String?>(null)
     private var digestShownThisLaunch = false
 
+    val prophetStatus: StateFlow<ProphetStatus> = container.prophet.status
+    val prophetSettings: StateFlow<ProphetSettings.State> = container.prophetSettings.state
+
+    private val openArtifacts = openCommand.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else container.commandRepository.observeArtifacts(id)
+    }
+
     val uiState: StateFlow<MainUiState> = combine(
-        combine(container.world, digest, reply, sending) { w, d, r, s -> MainUiState(w, digest = d, lastReply = r, sending = s) },
+        combine(container.world, digest, reply, sending, notice) { w, d, r, s, n ->
+            MainUiState(w, digest = d, lastReply = r, sending = s, notice = n)
+        },
         container.worldRepository.observeRecentEvents(CHRONICLE_LIMIT),
         container.commandRepository.observeRecent(COMMAND_LIMIT),
-    ) { base, events, commands -> base.copy(events = events, commands = commands) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
+        container.commandRepository.observePreferences(),
+        combine(openCommand, openArtifacts) { id, a -> id to a },
+    ) { base, events, commands, prefs, open ->
+        base.copy(events = events, commands = commands, preferences = prefs, openCommandId = open.first, openArtifacts = open.second)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 
     /** While the app is in the foreground: catch up once, show the digest, then tick live. */
     suspend fun runLiveLoop() {
         container.world.value = withContext(Dispatchers.Default) { container.catchUp().snapshot }
+        container.generateArtifactsInBackground()
         if (!digestShownThisLaunch) {
             digestShownThisLaunch = true
             val d = withContext(Dispatchers.Default) { container.digest.build() }
-            if (!d.summary.isEmpty) digest.value = d
+            if (!d.summary.isEmpty) {
+                digest.value = d
+                upgradeSpeech(d)
+            }
         }
         while (coroutineContext.isActive) {
             delay(LIVE_TICK_MS)
             container.world.value = withContext(Dispatchers.Default) { container.catchUp(liveTick = true).snapshot }
+            container.generateArtifactsInBackground()
+        }
+    }
+
+    /** Swap in the remote Prophet's words when they arrive; the local speech shows meanwhile. */
+    private fun upgradeSpeech(d: DigestUseCase.Digest) {
+        viewModelScope.launch {
+            val speech = withContext(Dispatchers.Default) { container.digest.speak(d.summary) }
+            if (digest.value?.summary == d.summary) digest.value = d.copy(speech = speech)
         }
     }
 
@@ -77,12 +118,54 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun dismissReply() { reply.value = null }
 
     fun openDigest() {
-        viewModelScope.launch { digest.value = withContext(Dispatchers.Default) { container.digest.build() } }
+        viewModelScope.launch {
+            val d = withContext(Dispatchers.Default) { container.digest.build() }
+            digest.value = d
+            if (!d.summary.isEmpty) upgradeSpeech(d)
+        }
     }
 
     fun dismissDigest() {
         digest.value = null
         viewModelScope.launch { container.world.value = withContext(Dispatchers.Default) { container.digest.markRead() } }
+    }
+
+    // ---- Phase 4: finished works, revisions, preferences ----
+
+    fun openWork(commandId: Long?) { openCommand.value = commandId }
+
+    fun revise(commandId: Long, critique: String) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.Default) { container.revise(commandId, critique) }
+            r.snapshot?.let { container.world.value = it }
+            notice.value = r.error ?: "Revision decreed. The people are reworking it now."
+        }
+    }
+
+    fun dismissNotice() { notice.value = null }
+
+    fun forgetPreference(id: Long) {
+        viewModelScope.launch { container.commandRepository.setPreferenceActive(id, false) }
+    }
+
+    fun setGeminiEnabled(on: Boolean) = container.prophetSettings.setEnabled(on)
+
+    fun setKeyOverride(key: String?) = container.prophetSettings.setOverride(key)
+
+    /** A real round trip to the Prophet, so the Debug card can show whether Gemini answers. */
+    fun testProphet() {
+        viewModelScope.launch {
+            withContext(Dispatchers.Default) {
+                container.prophet.interpret(
+                    "Research electricity",
+                    ProphetContext(
+                        era = 0, eraName = "Test", worldYear = 1, population = 1,
+                        unlockedTechNames = emptyList(), availableTechNames = emptyList(),
+                        openTechs = listOf("ELECTRICITY" to "Electricity"),
+                    ),
+                )
+            }
+        }
     }
 
     companion object {

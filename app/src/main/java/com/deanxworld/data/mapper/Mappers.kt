@@ -3,6 +3,8 @@ package com.deanxworld.data.mapper
 import com.deanxworld.data.db.entity.AssignmentEntity
 import com.deanxworld.data.db.entity.CitizenEntity
 import com.deanxworld.data.db.entity.ProjectEntity
+import com.deanxworld.data.db.entity.ArtifactEntity
+import com.deanxworld.data.db.entity.DivinePreferenceEntity
 import com.deanxworld.data.db.entity.ProphetCommandEntity
 import com.deanxworld.data.db.entity.PrototypeTrialEntity
 import com.deanxworld.data.db.entity.RoleNeedEntity
@@ -14,6 +16,8 @@ import com.deanxworld.domain.model.Assignment
 import com.deanxworld.domain.model.Citizen
 import com.deanxworld.domain.model.Project
 import com.deanxworld.domain.model.ProphetCommand
+import com.deanxworld.domain.model.Artifact
+import com.deanxworld.domain.model.DivinePreference
 import com.deanxworld.domain.model.PrototypeTrial
 import com.deanxworld.domain.model.RoleNeed
 import com.deanxworld.domain.model.Role
@@ -70,7 +74,13 @@ fun PrototypeTrial.toEntity() =
 
 fun ProphetCommandEntity.toDomain() = ProphetCommand(
     id, text, intent, subject, targetTechId, projectId, status, prophetReply, artifact, createdAtWorldMs, completedAtWorldMs,
+    parentCommandId, artifactStatus,
 )
 fun ProphetCommand.toEntity() = ProphetCommandEntity(
     id, text, intent, subject, targetTechId, projectId, status, prophetReply, artifact, createdAtWorldMs, completedAtWorldMs,
+    parentCommandId, artifactStatus,
 )
+fun ArtifactEntity.toDomain() = Artifact(id, commandId, version, title, format, content, source, critique, createdAtWorldMs)
+fun Artifact.toEntity() = ArtifactEntity(id, commandId, version, title, format, content, source, critique, createdAtWorldMs)
+fun DivinePreferenceEntity.toDomain() = DivinePreference(id, rule, sourceCommandId, createdAtWorldMs, active)
+fun DivinePreference.toEntity() = DivinePreferenceEntity(id, rule, sourceCommandId, createdAtWorldMs, active)

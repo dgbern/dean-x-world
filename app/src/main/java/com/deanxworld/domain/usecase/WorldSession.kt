@@ -1,8 +1,10 @@
 package com.deanxworld.domain.usecase
 
+import com.deanxworld.domain.catalog.SynthesisCatalog
 import com.deanxworld.domain.catalog.TechCatalog
 import com.deanxworld.domain.engine.SimulationEngine
 import com.deanxworld.domain.engine.TimeScale
+import com.deanxworld.domain.model.ArtifactStatus
 import com.deanxworld.domain.model.CommandIntent
 import com.deanxworld.domain.model.CommandStatus
 import com.deanxworld.domain.model.ProjectStatus
@@ -67,18 +69,24 @@ class WorldSession(
         val unlocked = snapshot.techStates.filter { it.status == TechStatus.UNLOCKED }.map { it.techId }.toSet()
         val projects = snapshot.projects.associateBy { it.id }
         val events = ArrayList<SimEvent>()
-        val context = context(snapshot)
         var focus = snapshot.focusTechIds
         for (c in active) {
             val done = when (c.intent) {
                 CommandIntent.RESEARCH -> c.targetTechId in unlocked
-                CommandIntent.BUILD, CommandIntent.CREATE -> projects[c.projectId]?.status == ProjectStatus.COMPLETED
+                CommandIntent.BUILD, CommandIntent.CREATE, CommandIntent.REVISE ->
+                    projects[c.projectId]?.status == ProjectStatus.COMPLETED
                 CommandIntent.UNKNOWN -> false
             }
             if (!done) continue
-            val finished = c.copy(status = CommandStatus.COMPLETED, completedAtWorldMs = snapshot.world.worldTimeMs)
-            val artifact = if (c.intent == CommandIntent.RESEARCH) null else prophet.compose(finished, context)
-            commands.update(finished.copy(artifact = artifact))
+            // Phase 4: the finished work is written afterwards, off the simulation path
+            // (ArtifactUseCase), so catch-up never waits on the network.
+            commands.update(
+                c.copy(
+                    status = CommandStatus.COMPLETED,
+                    completedAtWorldMs = snapshot.world.worldTimeMs,
+                    artifactStatus = ArtifactStatus.PENDING,
+                ),
+            )
             c.targetTechId?.let { focus = focus - it }
             events += SimEvent(
                 worldTimeMs = snapshot.world.worldTimeMs, type = SimEventType.COMMAND_COMPLETED,
@@ -87,6 +95,10 @@ class WorldSession(
         }
         return snapshot.copy(focusTechIds = focus) to events
     }
+
+    /** Context plus the Creator's learned preferences, for any Prophet call. */
+    suspend fun prophetContext(s: WorldSnapshot): ProphetContext =
+        context(s).copy(preferences = commands.activePreferences().map { it.rule })
 
     fun context(s: WorldSnapshot): ProphetContext {
         val status = s.techStates.associate { it.techId to it.status }
@@ -97,6 +109,9 @@ class WorldSession(
             population = s.citizens.size,
             unlockedTechNames = TechCatalog.nodes.filter { status[it.id] == TechStatus.UNLOCKED }.map { it.name },
             availableTechNames = TechCatalog.nodes.filter { status[it.id] == TechStatus.AVAILABLE }.map { it.name },
+            openTechs = TechCatalog.nodes.filter { status[it.id] != TechStatus.UNLOCKED }.map { it.id to it.name },
+            roleCounts = s.citizens.groupingBy { it.roleId }.eachCount()
+                .map { (id, n) -> SynthesisCatalog.name(id) to n }.sortedByDescending { it.second },
         )
     }
 }

@@ -7,7 +7,15 @@ import com.deanxworld.data.repository.WorldRepositoryImpl
 import com.deanxworld.domain.engine.SimulationEngine
 import com.deanxworld.domain.model.WorldSnapshot
 import com.deanxworld.domain.prophet.LocalProphetRepository
-import com.deanxworld.domain.prophet.ProphetRepository
+import com.deanxworld.data.prophet.GeminiProphetRepository
+import com.deanxworld.data.prophet.ProphetSettings
+import com.deanxworld.domain.prophet.FallbackProphetRepository
+import com.deanxworld.domain.usecase.ArtifactUseCase
+import com.deanxworld.domain.usecase.ReviseUseCase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.deanxworld.domain.repository.CommandRepository
 import com.deanxworld.domain.repository.WorldRepository
 import com.deanxworld.domain.usecase.AdvanceUseCase
@@ -26,8 +34,15 @@ class AppContainer(context: Context) {
     val worldRepository: WorldRepository = WorldRepositoryImpl(database)
     private val engine = SimulationEngine()
     val commandRepository: CommandRepository = CommandRepositoryImpl(database)
-    /** Phase 3 ships the offline Prophet; Phase 4 swaps an LLM-backed one in here. */
-    private val prophet: ProphetRepository = LocalProphetRepository()
+    /** Phase 4: Gemini when switched on and keyed, the offline Prophet otherwise or on any failure. */
+    val prophetSettings = ProphetSettings(context)
+    val prophet = FallbackProphetRepository(
+        remote = { prophetSettings.apiKey()?.takeIf { prophetSettings.enabled() }?.let { GeminiProphetRepository(it) } },
+        local = LocalProphetRepository(),
+    )
+
+    /** Background work that outlives any one screen (finished works, learned preferences). */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val session = WorldSession(worldRepository, engine, Clock.SYSTEM, commandRepository, prophet)
 
     /** The latest world, shared by every screen. Updated by whoever runs a use case. */
@@ -39,4 +54,11 @@ class AppContainer(context: Context) {
     val debugTools = DebugToolsUseCase(session)
     val issueCommand = IssueCommandUseCase(session)
     val digest = DigestUseCase(session)
+    val artifacts = ArtifactUseCase(session, remoteConfigured = { prophetSettings.enabled() && prophetSettings.apiKey() != null })
+    val revise = ReviseUseCase(session)
+
+    /** Write any finished works that are due. Never blocks the caller; failures fall back locally. */
+    fun generateArtifactsInBackground() {
+        appScope.launch { runCatching { artifacts.generatePending() } }
+    }
 }

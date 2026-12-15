@@ -3,12 +3,13 @@ package com.deanxworld.domain.prophet
 import com.deanxworld.domain.catalog.TechCatalog
 import com.deanxworld.domain.engine.DeterministicRandom
 import com.deanxworld.domain.engine.TimeScale
+import com.deanxworld.domain.model.ArtifactFormat
 import com.deanxworld.domain.model.CommandIntent
-import com.deanxworld.domain.model.ProphetCommand
 
 /**
- * Rule-based, fully offline Prophet. Recognizes three decree families:
- * research ("Research steam power"), build ("Build a sanctuary") and create ("Write a poem about stars").
+ * Rule-based, fully offline Prophet, and the automatic fallback when the network or the API fails.
+ * Recognizes three decree families: research ("Research steam power"), build ("Build a sanctuary")
+ * and create ("Write a poem about stars", "Write a program that sorts names").
  */
 class LocalProphetRepository : ProphetRepository {
 
@@ -21,8 +22,9 @@ class LocalProphetRepository : ProphetRepository {
         val words = t.split(Regex("\\s+"))
         val verb = words.first()
 
+        val form = FORMS.firstOrNull { Regex("\\b$it\\b").containsMatchIn(t) }
         val tech = findTech(t)
-        if (verb in RESEARCH_VERBS || (tech != null && verb !in BUILD_VERBS && verb !in CREATE_VERBS)) {
+        if (verb in RESEARCH_VERBS || (tech != null && form == null && verb !in BUILD_VERBS && verb !in CREATE_VERBS)) {
             return if (tech != null) {
                 Decree.Research(tech.id, tech.name, "It shall be studied. The people turn their minds to ${tech.name}.")
             } else {
@@ -30,10 +32,12 @@ class LocalProphetRepository : ProphetRepository {
             }
         }
 
-        if (verb in CREATE_VERBS || FORMS.any { Regex("\\b$it\\b").containsMatchIn(t) } && verb !in BUILD_VERBS) {
-            val form = FORMS.firstOrNull { Regex("\\b$it\\b").containsMatchIn(t) } ?: "poem"
-            val topic = Regex("\\babout (.+)$").find(t)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() } ?: "the world"
-            return Decree.Create(form, topic, "The Storytellers gather. A $form about $topic will be made.")
+        if (verb in CREATE_VERBS || (form != null && verb !in BUILD_VERBS)) {
+            val f = form ?: if (verb == "code" || verb == "program") "program" else "poem"
+            val topic = Regex("\\b(?:about|that|to|which|for|on) (.+)$").find(t)?.groupValues?.get(1)?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: "the world"
+            val who = if (f in CODE_FORMS) "The Software Engineers" else if (f in PROSE_FORMS) "The scholars" else "The Storytellers"
+            return Decree.Create(f, topic, "$who gather. A $f about $topic will be made.")
         }
 
         if (verb in BUILD_VERBS) {
@@ -70,36 +74,84 @@ class LocalProphetRepository : ProphetRepository {
         return parts.joinToString(" ")
     }
 
-    override suspend fun compose(command: ProphetCommand, context: ProphetContext): String {
-        val rng = DeterministicRandom(command.id * 7919 + command.createdAtWorldMs)
+    override suspend fun compose(request: ArtifactRequest): ArtifactDraft {
+        val rng = DeterministicRandom(request.commandId * 7919 + request.version * 31L + request.context.worldYear)
         fun pick(list: List<String>) = list[rng.nextInt(list.size)]
-        return when (command.intent) {
-            CommandIntent.CREATE -> {
-                val topic = command.subject.substringAfter(" about ", command.subject)
-                val known = context.unlockedTechNames.ifEmpty { listOf("first fire") }
-                listOf(
-                    "${pick(OPENINGS)} $topic,",
-                    "we ${pick(VERBS)} you in ${pick(known).lowercase()} and ${pick(known).lowercase()};",
-                    "${pick(MIDDLES)},",
-                    "and ${pick(CLOSINGS)}.",
-                    "",
-                    "— the Storytellers, Year ${context.worldYear}",
-                ).joinToString("\n")
+        val ctx = request.context
+        val team = request.team.take(3).joinToString(", ") { "${it.name} (${it.role}, level ${it.level})" }
+            .ifEmpty { "the people" }
+        val revised = request.critique?.let { "\n\n(Revised at the Creator's word: \"$it\")" }.orEmpty()
+        return when {
+            request.format == ArtifactFormat.CODE -> ArtifactDraft(
+                title = "Program: ${request.subject.take(60)}",
+                content = buildString {
+                    appendLine("// ${request.decreeText}")
+                    appendLine("// Written offline by $team, Year ${ctx.worldYear}.")
+                    appendLine("// The Prophet could not reach the wider world; this is a sketch to revise.")
+                    appendLine("fun main() {")
+                    appendLine("    val task = \"${request.subject.replace("\"", "'")}\"")
+                    appendLine("    println(\"Working on: \$task\")")
+                    appendLine("}")
+                }.trimEnd() + revised,
+                format = ArtifactFormat.CODE, source = SOURCE,
+            )
+            request.intent == CommandIntent.RESEARCH || request.form in PROSE_FORMS -> ArtifactDraft(
+                title = "On ${request.subject}",
+                content = "A ${request.form} from the ${ctx.eraName} era, Year ${ctx.worldYear}.\n\n" +
+                    "${request.subject} came from patient work by $team. Their approach was " +
+                    "${request.dominantStyle.lowercase()}: ${pick(METHOD_LINES)}. " +
+                    "What we learned builds on ${ctx.unlockedTechNames.takeLast(3).joinToString(", ").ifEmpty { "what came before" }}, " +
+                    "and opens the way to ${ctx.availableTechNames.take(2).joinToString(" and ").ifEmpty { "new questions" }}." + revised,
+                format = ArtifactFormat.PROSE, source = SOURCE,
+            )
+            request.intent == CommandIntent.BUILD -> ArtifactDraft(
+                title = "Dedication of the ${request.subject}",
+                content = "The ${request.subject} stands complete in the ${ctx.eraName} era, Year ${ctx.worldYear}. " +
+                    "Raised by ${ctx.population} hands for the Creator, ${pick(DEDICATIONS)}. " +
+                    "Its builders worked in a ${request.dominantStyle.lowercase()} spirit." + revised,
+                format = ArtifactFormat.PROSE, source = SOURCE,
+            )
+            else -> {
+                val topic = request.subject.substringAfter(" about ", request.subject)
+                val known = ctx.unlockedTechNames.ifEmpty { listOf("first fire") }
+                ArtifactDraft(
+                    title = topic.replaceFirstChar { it.uppercase() },
+                    content = listOf(
+                        "${pick(OPENINGS)} $topic,",
+                        "we ${pick(VERBS)} you in ${pick(known).lowercase()} and ${pick(known).lowercase()};",
+                        "${pick(MIDDLES)},",
+                        "and ${pick(CLOSINGS)}.",
+                        "",
+                        "— the Storytellers, Year ${ctx.worldYear}",
+                    ).joinToString("\n") + revised,
+                    format = ArtifactFormat.VERSE, source = SOURCE,
+                )
             }
-            CommandIntent.BUILD ->
-                "The ${command.subject} stands complete in the ${context.eraName} era, Year ${context.worldYear}. " +
-                    "Raised by ${context.population} hands for the Creator, ${pick(DEDICATIONS)}."
-            else -> ""
         }
     }
 
+    /** Offline: keep the critique itself, trimmed, as the rule. */
+    override suspend fun extractPreferences(critique: String, subject: String, existing: List<String>): List<String> {
+        val rule = critique.trim().trimEnd('.', '!').replaceFirstChar { it.uppercase() }.take(140)
+        if (rule.length < 4 || existing.any { it.equals(rule, ignoreCase = true) }) return emptyList()
+        return listOf(rule)
+    }
+
     companion object {
-        const val HELP = "I did not understand, Creator. Try \"Research steam power\", \"Build a sanctuary\" or \"Write a poem about the stars\"."
+        const val SOURCE = "LOCAL"
+        const val HELP = "I did not understand, Creator. Try \"Research steam power\", \"Build a sanctuary\", " +
+            "\"Write a poem about the stars\" or \"Write a program that sorts names\"."
 
         val RESEARCH_VERBS = setOf("research", "study", "discover", "invent", "develop", "learn", "unlock", "investigate")
         val BUILD_VERBS = setOf("build", "construct", "erect", "raise", "found", "establish")
-        val CREATE_VERBS = setOf("write", "compose", "sing", "paint", "tell", "create", "carve", "sculpt", "craft")
-        val FORMS = listOf("poem", "song", "story", "hymn", "epic", "painting", "mural", "sculpture", "chronicle", "play")
+        val CREATE_VERBS = setOf("write", "compose", "sing", "paint", "tell", "create", "carve", "sculpt", "craft", "code", "program")
+        val CODE_FORMS = setOf("program", "code", "script", "app", "algorithm", "function")
+        val PROSE_FORMS = setOf("thesis", "essay", "treatise", "paper", "report")
+        val FORMS = listOf(
+            "poem", "song", "story", "hymn", "epic", "painting", "mural", "sculpture", "chronicle", "play",
+            "thesis", "essay", "treatise", "paper", "report",
+            "program", "code", "script", "app", "algorithm", "function",
+        )
         private val ARTICLES = setOf("a", "an", "the", "our", "my", "great", "new")
 
         private val OPENINGS = listOf("O", "Hear us,", "Sing of", "Behold", "We remember")
@@ -120,6 +172,11 @@ class LocalProphetRepository : ProphetRepository {
             "in harmony and gratitude",
             "so that every generation may gather here",
             "a promise kept in stone",
+        )
+        private val METHOD_LINES = listOf(
+            "models first, then careful trials",
+            "many quick experiments, each one teaching the next",
+            "small steps, checked twice",
         )
     }
 }

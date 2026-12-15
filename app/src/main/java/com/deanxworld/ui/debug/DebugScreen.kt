@@ -53,6 +53,8 @@ fun DebugScreen(
     onRaiseNeed: (String) -> Unit,
     onNextTrial: (TrialOverride?) -> Unit,
     modifier: Modifier = Modifier,
+    /** Phase 4: the Prophet / Gemini settings card, shown first. */
+    header: @Composable () -> Unit = {},
 ) {
     var filter by rememberSaveable { mutableStateOf(EventFilter.ALL) }
     val shownEvents = state.events.filter { filter.matches(it.type) }
@@ -65,6 +67,7 @@ fun DebugScreen(
             Text("Simulation debug", style = MaterialTheme.typography.titleLarge)
             if (state.loading) Text("Catching up…", style = MaterialTheme.typography.bodySmall)
         }
+        item { header() }
         item {
             Section("World") {
                 Line("Clock", state.worldClock)

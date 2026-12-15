@@ -12,6 +12,7 @@ import com.deanxworld.domain.model.ProjectStatus
 import com.deanxworld.domain.model.SimEventType
 import com.deanxworld.domain.model.TechStatus
 import com.deanxworld.domain.usecase.AdvanceUseCase
+import com.deanxworld.domain.usecase.ArtifactUseCase
 import com.deanxworld.domain.usecase.CatchUpUseCase
 import com.deanxworld.domain.usecase.IssueCommandUseCase
 import com.deanxworld.domain.usecase.WorldSession
@@ -96,8 +97,9 @@ class DecreeTest {
             advance(year)
             years++
         }
+        assertEquals(CommandStatus.COMPLETED, commands.all.value.single().status)
+        ArtifactUseCase(session).generatePending()
         val c = commands.all.value.single()
-        assertEquals(CommandStatus.COMPLETED, c.status)
         assertNotNull(c.artifact)
         assertTrue(c.artifact!!.contains("Sanctuary"))
     }
@@ -106,9 +108,9 @@ class DecreeTest {
         catchUp()
         issue("Write a poem about the stars")
         repeat(10) { if (commands.all.value.single().status == CommandStatus.ACTIVE) advance(year) }
-        val c = commands.all.value.single()
-        assertEquals(CommandStatus.COMPLETED, c.status)
-        assertTrue(c.artifact!!.contains("the stars"))
+        assertEquals(CommandStatus.COMPLETED, commands.all.value.single().status)
+        ArtifactUseCase(session).generatePending()
+        assertTrue(commands.all.value.single().artifact!!.contains("the stars"))
     }
 
     @Test fun `already-known tech is fulfilled at once and unknown text is rejected`() = runTest {

@@ -20,10 +20,17 @@ class IssueCommandUseCase(private val session: WorldSession) {
 
     data class Result(val command: ProphetCommand, val snapshot: WorldSnapshot)
 
-    suspend operator fun invoke(text: String): Result = session.locked {
+    suspend operator fun invoke(text: String): Result {
+        // Phase 4: the Prophet may be a network call, so ask before taking the world lock;
+        // live ticks and catch-up never wait on it.
+        val context = session.locked { session.prophetContext(session.loadOrCreate()) }
+        val decree = session.prophet.interpret(text, context)
+        return session.locked { apply(text, decree) }
+    }
+
+    private suspend fun apply(text: String, decree: Decree): Result {
         val loaded = session.loadOrCreate()
         val now = loaded.world.worldTimeMs
-        val decree = session.prophet.interpret(text, session.context(loaded))
 
         var snapshot = loaded
         var projectId: Long? = null
@@ -52,7 +59,8 @@ class IssueCommandUseCase(private val session: WorldSession) {
                 projectId = p.id
             }
             is Decree.Create -> {
-                val (s, p) = DecreePlanner.addProject(snapshot, ProjectKind.CREATIVE, "Create: a $subject")
+                val kind = if (decree.isCode) ProjectKind.SOFTWARE else ProjectKind.CREATIVE
+                val (s, p) = DecreePlanner.addProject(snapshot, kind, "Create: a $subject")
                 snapshot = s
                 projectId = p.id
             }
@@ -77,6 +85,6 @@ class IssueCommandUseCase(private val session: WorldSession) {
             message = "Decree: \"${command.text}\" — ${reply}",
         )
         session.repository.saveSnapshot(snapshot, events, result.trials)
-        Result(command.copy(id = id), snapshot)
+        return Result(command.copy(id = id), snapshot)
     }
 }

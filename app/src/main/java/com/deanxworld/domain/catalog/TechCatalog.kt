@@ -13,14 +13,20 @@ import com.deanxworld.domain.model.TechNode
  * Costs are in work points (100 = one focus-day of a level-1 specialist).
  */
 object TechCatalog {
-    val eraNames = listOf("Primordial", "Foundational", "Early Industrial")
+    val eraNames = listOf(
+        "Primordial", "Foundational", "Early Industrial",
+        "Electrical & Modern Engineering", "Computing, IT & AI", "Aerospace & Megastructures",
+    )
 
     private const val ERA0 = 3_000L * 100
     private const val ERA1 = 12_000L * 100
     private const val ERA2 = 30_000L * 100
+    private const val ERA3 = 150_000L * 100
+    private const val ERA4 = 300_000L * 100
+    private const val ERA5 = 600_000L * 100
 
     private fun n(id: String, name: String, era: Int, role: String, vararg pre: String): TechNode {
-        val cost = when (era) { 0 -> ERA0; 1 -> ERA1; else -> ERA2 }
+        val cost = when (era) { 0 -> ERA0; 1 -> ERA1; 2 -> ERA2; 3 -> ERA3; 4 -> ERA4; else -> ERA5 }
         return TechNode(id, name, era, cost, role, pre.toList())
     }
 
@@ -58,6 +64,33 @@ object TechCatalog {
         n("CIVIL_ENGINEERING", "Civil Engineering", 2, BUILDER, "ARCHITECTURE", "MECHANICS"),
         n("LOGISTICS", "Logistics", 2, ORGANIZER, "CIVIC_PLANNING", "WHEEL"),
         n("UNIVERSITIES", "Universities", 2, ORGANIZER, "PRINTING", "SCIENTIFIC_METHOD"),
+        // Era 3 — Electrical & Modern Engineering (Phase 4)
+        n("ELECTRICITY", "Electricity", 3, THINKER, "SCIENTIFIC_METHOD", "CHEMISTRY"),
+        n("ELECTRIC_MOTORS", "Electric Motors", 3, MAKER, "ELECTRICITY", "STEAM_POWER"),
+        n("ELECTRIC_GRID", "Electric Grid", 3, BUILDER, "ELECTRICITY", "CIVIL_ENGINEERING"),
+        n("TELEGRAPHY", "Telegraphy", 3, STORYTELLER, "ELECTRICITY", "PRINTING"),
+        n("STEEL_CONSTRUCTION", "Steel Construction", 3, BUILDER, "CIVIL_ENGINEERING", "CHEMISTRY"),
+        n("INTERNAL_COMBUSTION", "Internal Combustion", 3, MAKER, "STEAM_POWER", "CHEMISTRY"),
+        n("MODERN_PHYSICS", "Modern Physics", 3, THINKER, "ELECTRICITY", "UNIVERSITIES"),
+        n("INDUSTRIAL_ORGANIZATION", "Industrial Organization", 3, ORGANIZER, "LOGISTICS", "UNIVERSITIES"),
+        // Era 4 — Computing, IT & AI
+        n("ELECTRONICS", "Electronics", 4, MAKER, "ELECTRIC_MOTORS", "MODERN_PHYSICS"),
+        n("INFORMATION_THEORY", "Information Theory", 4, THINKER, "TELEGRAPHY", "MODERN_PHYSICS"),
+        n("COMPUTING", "Computing", 4, THINKER, "ELECTRONICS", "INFORMATION_THEORY"),
+        n("SOFTWARE_ENGINEERING", "Software Engineering", 4, THINKER, "COMPUTING"),
+        n("COMPUTER_NETWORKS", "Computer Networks", 4, ORGANIZER, "COMPUTING", "ELECTRIC_GRID"),
+        n("ROBOTICS", "Robotics", 4, MAKER, "ELECTRIC_MOTORS", "SOFTWARE_ENGINEERING"),
+        n("MACHINE_LEARNING", "Machine Learning", 4, THINKER, "SOFTWARE_ENGINEERING", "COMPUTER_NETWORKS"),
+        n("ARTIFICIAL_INTELLIGENCE", "Artificial Intelligence", 4, THINKER, "MACHINE_LEARNING", "ROBOTICS"),
+        // Era 5 — Aerospace & Megastructures
+        n("AERONAUTICS", "Aeronautics", 5, MAKER, "INTERNAL_COMBUSTION", "ELECTRONICS"),
+        n("ROCKETRY", "Rocketry", 5, MAKER, "AERONAUTICS", "COMPUTING"),
+        n("ORBITAL_SATELLITES", "Orbital Satellites", 5, OBSERVER, "ROCKETRY", "COMPUTER_NETWORKS"),
+        n("FUSION_POWER", "Fusion Power", 5, THINKER, "MODERN_PHYSICS", "ARTIFICIAL_INTELLIGENCE"),
+        n("SPACE_HABITATS", "Space Habitats", 5, BUILDER, "ROCKETRY", "ROBOTICS"),
+        n("INTERPLANETARY_SOCIETY", "Interplanetary Society", 5, ORGANIZER, "ORBITAL_SATELLITES", "SPACE_HABITATS"),
+        n("MEGASTRUCTURES", "Megastructures", 5, BUILDER, "SPACE_HABITATS", "FUSION_POWER"),
+        n("SPACE_ELEVATOR", "Space Elevator", 5, BUILDER, "MEGASTRUCTURES", "STEEL_CONSTRUCTION"),
     )
 
     /** Phase 2: the synthesized specialist each tech benefits from (Era 0 has none). */
@@ -73,15 +106,42 @@ object TechCatalog {
             "STEAM_POWER" to PHYSICIST,
             "CHEMISTRY" to CHEMIST,
             "UNIVERSITIES" to EDUCATOR,
+            // Phase 4
+            "ELECTRICITY" to PHYSICIST, "MODERN_PHYSICS" to PHYSICIST, "FUSION_POWER" to PHYSICIST,
+            "ELECTRIC_MOTORS" to ELECTRICAL_ENGINEER, "ELECTRIC_GRID" to ELECTRICAL_ENGINEER,
+            "TELEGRAPHY" to ELECTRICAL_ENGINEER, "ELECTRONICS" to ELECTRICAL_ENGINEER,
+            "STEEL_CONSTRUCTION" to ARCHITECT,
+            "INTERNAL_COMBUSTION" to MECHANICAL_ENGINEER,
+            "INDUSTRIAL_ORGANIZATION" to CIVIC_PLANNER, "INTERPLANETARY_SOCIETY" to CIVIC_PLANNER,
+            "INFORMATION_THEORY" to MATHEMATICIAN,
+            "COMPUTING" to SOFTWARE_ENGINEER, "SOFTWARE_ENGINEERING" to SOFTWARE_ENGINEER,
+            "COMPUTER_NETWORKS" to SYSTEMS_ENGINEER, "ROBOTICS" to SYSTEMS_ENGINEER,
+            "MACHINE_LEARNING" to AI_ARCHITECT, "ARTIFICIAL_INTELLIGENCE" to AI_ARCHITECT,
+            "AERONAUTICS" to AEROSPACE_ENGINEER,
+            "ROCKETRY" to ROCKET_SCIENTIST, "ORBITAL_SATELLITES" to ROCKET_SCIENTIST,
+            "SPACE_HABITATS" to MEGASTRUCTURE_BUILDER, "MEGASTRUCTURES" to MEGASTRUCTURE_BUILDER,
+            "SPACE_ELEVATOR" to MEGASTRUCTURE_BUILDER,
         )
     }
 
-    private val retrySpecialists: Map<String, String> = mapOf("STEAM_POWER" to SynthesisCatalog.MECHANICAL_ENGINEER)
+    private val retrySpecialists: Map<String, String> = mapOf(
+        "STEAM_POWER" to SynthesisCatalog.MECHANICAL_ENGINEER,
+        // Phase 4: a failed launch calls for a rocket scientist; a failed AI for a systems engineer.
+        "AERONAUTICS" to SynthesisCatalog.ROCKET_SCIENTIST,
+        "ROCKETRY" to SynthesisCatalog.AEROSPACE_ENGINEER,
+        "ARTIFICIAL_INTELLIGENCE" to SynthesisCatalog.SYSTEMS_ENGINEER,
+        "SPACE_HABITATS" to SynthesisCatalog.SYSTEMS_ENGINEER,
+    )
 
     /** Phase 2: the 11 hands-on techs that roll for success when their work is done. */
     val prototypeIds: Set<String> = setOf(
         "POTTERY_KILNS", "METALLURGY", "WHEEL", "MASONRY", "OPTICS", "PRINTING",
         "MECHANICS", "PRECISION_TOOLS", "STEAM_POWER", "CHEMISTRY", "CIVIL_ENGINEERING",
+        // Phase 4: Eras 3–5
+        "ELECTRIC_MOTORS", "ELECTRIC_GRID", "STEEL_CONSTRUCTION", "INTERNAL_COMBUSTION",
+        "ELECTRONICS", "COMPUTING", "ROBOTICS", "ARTIFICIAL_INTELLIGENCE",
+        "AERONAUTICS", "ROCKETRY", "ORBITAL_SATELLITES", "FUSION_POWER", "SPACE_HABITATS",
+        "MEGASTRUCTURES", "SPACE_ELEVATOR",
     )
 
     val nodes: List<TechNode> = baseNodes.map {

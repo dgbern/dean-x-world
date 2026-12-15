@@ -15,6 +15,7 @@ internal fun isSpecialistFor(c: MCitizen, p: MProject): Boolean =
 internal fun specialistOf(p: MProject): String? = when (p.base.kind) {
     ProjectKind.CONSTRUCTION -> SynthesisCatalog.ARCHITECT
     ProjectKind.CREATIVE -> SynthesisCatalog.LINGUIST
+    ProjectKind.SOFTWARE -> SynthesisCatalog.SOFTWARE_ENGINEER
     else -> p.base.techId?.let { TechCatalog.byId[it]?.specialistRoleId }
 }
 

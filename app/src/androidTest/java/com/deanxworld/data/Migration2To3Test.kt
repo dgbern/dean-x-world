@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.deanxworld.data.db.AppDatabase
 import com.deanxworld.data.db.MIGRATION_1_2
 import com.deanxworld.data.db.MIGRATION_2_3
+import com.deanxworld.data.db.MIGRATION_3_4
 import com.deanxworld.data.repository.CommandRepositoryImpl
 import com.deanxworld.data.repository.WorldRepositoryImpl
 import com.deanxworld.domain.model.CommandIntent
@@ -63,7 +64,7 @@ class Migration2To3Test {
         helper.runMigrationsAndValidate(dbName, 3, true, MIGRATION_2_3).close()
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
         try {
             val repo = WorldRepositoryImpl(db)
             val snapshot = runBlocking { repo.loadSnapshot() }

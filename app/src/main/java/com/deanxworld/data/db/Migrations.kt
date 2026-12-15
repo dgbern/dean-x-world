@@ -57,3 +57,30 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_prophet_command_status` ON `prophet_command` (`status`)")
     }
 }
+
+/**
+ * Phase 4. Adds revision links and artifact status to decrees, a versioned artifact table
+ * (existing finished works become version 1) and the divine_preference memory. Nothing is dropped.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `prophet_command` ADD COLUMN `parentCommandId` INTEGER DEFAULT NULL")
+        db.execSQL("ALTER TABLE `prophet_command` ADD COLUMN `artifactStatus` TEXT NOT NULL DEFAULT 'NONE'")
+        db.execSQL("UPDATE `prophet_command` SET `artifactStatus` = 'READY' WHERE `artifact` IS NOT NULL")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `artifact` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`commandId` INTEGER NOT NULL, `version` INTEGER NOT NULL, `title` TEXT NOT NULL, `format` TEXT NOT NULL, " +
+                "`content` TEXT NOT NULL, `source` TEXT NOT NULL, `critique` TEXT, `createdAtWorldMs` INTEGER NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_artifact_commandId` ON `artifact` (`commandId`)")
+        db.execSQL(
+            "INSERT INTO `artifact` (`commandId`, `version`, `title`, `format`, `content`, `source`, `critique`, `createdAtWorldMs`) " +
+                "SELECT `id`, 1, `subject`, CASE WHEN `intent` = 'CREATE' THEN 'VERSE' ELSE 'PROSE' END, `artifact`, 'LOCAL', NULL, " +
+                "COALESCE(`completedAtWorldMs`, `createdAtWorldMs`) FROM `prophet_command` WHERE `artifact` IS NOT NULL",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `divine_preference` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`rule` TEXT NOT NULL, `sourceCommandId` INTEGER, `createdAtWorldMs` INTEGER NOT NULL, `active` INTEGER NOT NULL)",
+        )
+    }
+}

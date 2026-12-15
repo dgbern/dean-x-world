@@ -11,6 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.deanxworld.ui.debug.DebugScreen
+import com.deanxworld.ui.debug.ProphetCard
 import com.deanxworld.ui.debug.DebugViewModel
 import com.deanxworld.ui.main.MainScreen
 import com.deanxworld.ui.main.MainViewModel
@@ -39,6 +40,10 @@ class MainActivity : ComponentActivity() {
                     onDismissReply = viewModel::dismissReply,
                     onOpenDigest = viewModel::openDigest,
                     onDismissDigest = viewModel::dismissDigest,
+                    onOpenWork = viewModel::openWork,
+                    onRevise = viewModel::revise,
+                    onForgetPreference = viewModel::forgetPreference,
+                    onDismissNotice = viewModel::dismissNotice,
                     debugContent = { modifier ->
                         val debug by debugViewModel.uiState.collectAsStateWithLifecycle()
                         DebugScreen(
@@ -50,6 +55,11 @@ class MainActivity : ComponentActivity() {
                             onRaiseNeed = debugViewModel::raiseNeed,
                             onNextTrial = debugViewModel::setNextTrial,
                             modifier = modifier,
+                            header = {
+                                val settings by viewModel.prophetSettings.collectAsStateWithLifecycle()
+                                val status by viewModel.prophetStatus.collectAsStateWithLifecycle()
+                                ProphetCard(settings, status, viewModel::setGeminiEnabled, viewModel::setKeyOverride, viewModel::testProphet)
+                            },
                         )
                     },
                 )

@@ -70,5 +70,32 @@ A personal Android simulation app where the user acts as the **God** of a post-s
 
 ### E. Phase 4 hand-off
 - `ProphetRepository` has three calls: `interpret` (decree → Decree), `brief` (digest → speech), `compose` (finished decree → artifact). `ProphetContext` is the compact JSON-able summary for an LLM. A `DivinePreference` table (what the Creator favors, learned from decrees and revisions) is planned for Phase 4.
-- Note: in a mature world all 30 techs of Eras 0–2 get unlocked, after which only the Archive and decrees keep citizens busy. New eras are a later phase.
+- Note: Phase 4 added Eras 3–5 (see §6), so a mature world keeps researching.
+
+## 6. Phase 4: The Gemini Prophet, Real Works, Divine Preferences and Late Eras
+
+### A. Hybrid Prophet
+- `ProphetRepository` has four calls: `interpret` (decree → Decree), `brief` (digest → speech), `compose` (finished decree → the actual work) and `extractPreferences` (critique → taste rules).
+- `FallbackProphetRepository` tries Gemini (`GeminiProphetRepository`, model `gemini-flash-latest`) and answers with the offline `LocalProphetRepository` on any failure: switched off, no key, no internet, timeout, HTTP error, or a reply that fails validation (for example a tech id that isn't in the catalog). Busy answers (429/503) are retried twice with backoff.
+- Timeouts depend on who waits: the decree bar 15 s; digest speech and taste rules 120 s in the background; finished works 240 s in the background.
+- The simulation never calls the network. Interpretation happens before the world lock is taken, and finished works are written after the world has moved on (`ArtifactUseCase`), so catch-up stays under 500 ms.
+- Every prompt carries a compact JSON world summary (`ProphetContext`): era, year, population, role counts, recent and researchable techs, and the Creator's preferences.
+
+### B. Real works and the revision loop
+- When any decree finishes (research, build, create, code), it is marked `PENDING`. A background pass then asks the Prophet once for the work: a thesis for research, a dedication for a building, the poem, story or song itself, or working code for a program. The prompt includes the top contributors (name, role, level) and the team's dominant style (Theoretical/Experimental × Minimalist/Monumental).
+- Works are stored as versions in `artifact` and shown in the Projects tab; tap a fulfilled decree to read every version.
+- If Gemini is configured but busy, the work is held and retried up to 4 times, a minute or more apart, before the offline draft is accepted. The source (Gemini or Offline) is shown on each version.
+- **Revise:** the Creator's critique ("Too simple, make it 5 stanzas and deeper") opens a revision project that uses citizen bandwidth: 40% of the original effort, at decree priority. Only one revision of a work runs at a time. When it completes, the Prophet gets the previous draft plus the critique and writes version n+1.
+- New decree forms: "Write a program/script/app/algorithm…" (software work, Thinkers + Software Engineers, shown in the Research Hub) and "Write a thesis/essay/treatise…" (prose).
+
+### C. Divine Preferences
+- Each critique is distilled into 1–3 concise, reusable rules (by Gemini; offline, the critique itself is kept). Duplicates are skipped and only the newest 25 stay active. They are listed under "The Creator's taste" in the Projects tab, each with a Forget action (deactivated, not deleted), and are injected into every future prompt.
+
+### D. Eras 3–5
+- Era 3, Electrical & Modern Engineering: Electricity, Electric Motors*, Electric Grid*, Telegraphy, Steel Construction*, Internal Combustion*, Modern Physics, Industrial Organization.
+- Era 4, Computing, IT & AI: Electronics*, Information Theory, Computing*, Software Engineering, Computer Networks, Robotics*, Machine Learning, Artificial Intelligence*.
+- Era 5, Aerospace & Megastructures: Aeronautics*, Rocketry*, Orbital Satellites*, Fusion Power*, Space Habitats*, Interplanetary Society, Megastructures*, Space Elevator*.
+- (* = prototype, which rolls for success.) Costs are 15,000 / 30,000 / 60,000 focus-days per tech for Eras 3 / 4 / 5. From genesis the full tree takes about 100 world years; a mature world needs roughly 15, 40 and 35 years per era.
+- New specialists: Electrical Engineer (Physicist + Engineer), Software Engineer (Mathematician + Engineer), Systems Engineer (Software Engineer + Electrical Engineer, tier 4), Aerospace Engineer (Mechanical Engineer + Physicist). Existing AI Architect, Rocket Scientist and Megastructure Builder now have techs. Retry specialists: a failed Aeronautics needs a Rocket Scientist, Rocketry an Aerospace Engineer, AI and Space Habitats a Systems Engineer.
+- Worlds saved before Phase 4 pick up the new nodes on load: a node whose prerequisites are all known opens as available.
 

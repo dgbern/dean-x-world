@@ -107,12 +107,13 @@ class SimulationEngineTest {
         val result = engine.advanceReal(genesis(), 20 * 24 * 3_600_000L)
         val s = result.snapshot
         val unlocked = s.techStates.filter { it.status == TechStatus.UNLOCKED }.associateBy { it.techId }
-        assertEquals("whole Phase 1 tree unlocked", TechCatalog.nodes.size, unlocked.size)
-        for (node in TechCatalog.nodes) {
+        val early = TechCatalog.nodes.filter { it.era <= 2 }
+        assertTrue("whole Eras 0-2 tree unlocked", early.all { it.id in unlocked })
+        for (node in TechCatalog.nodes.filter { it.id in unlocked }) {
             val at = unlocked.getValue(node.id).unlockedAtWorldMs!!
             for (p in node.prerequisites) assertTrue(unlocked.getValue(p).unlockedAtWorldMs!! <= at)
         }
-        assertEquals(2, s.world.currentEra)
+        assertTrue(s.world.currentEra >= 2)
         assertTrue(result.events.any { it.type == SimEventType.ERA_ADVANCED })
         assertTrue(s.citizens.all { it.skillLevel > 1 })
     }

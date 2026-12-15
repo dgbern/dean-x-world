@@ -37,7 +37,14 @@ class DigestUseCase(private val session: WorldSession) {
             activeCommands = session.commands.active().map { progress(s, it) },
             completedCommands = session.commands.completedSince(from),
         )
-        Digest(summary, session.prophet.brief(summary, session.context(s)))
+        // The offline speech is instant; speak() can upgrade it with the remote Prophet afterwards.
+        Digest(summary, LOCAL.brief(summary, session.context(s)))
+    }
+
+    /** Phase 4: the Prophet's own words for this digest (Gemini, or local on any failure). Outside the lock. */
+    suspend fun speak(summary: DigestSummary): String {
+        val ctx = session.locked { session.prophetContext(session.loadOrCreate()) }
+        return session.prophet.brief(summary, ctx)
     }
 
     /** The user has read the digest: the next one starts from now. */
@@ -49,6 +56,8 @@ class DigestUseCase(private val session: WorldSession) {
     }
 
     companion object {
+        private val LOCAL = com.deanxworld.domain.prophet.LocalProphetRepository()
+
         fun progress(s: WorldSnapshot, c: com.deanxworld.domain.model.ProphetCommand): CommandProgress {
             val project = s.projects.firstOrNull { it.id == c.projectId }
             return when (c.intent) {

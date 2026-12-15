@@ -27,6 +27,11 @@ object SynthesisCatalog {
     const val ROCKET_SCIENTIST = "ROCKET_SCIENTIST"
     const val AI_ARCHITECT = "AI_ARCHITECT"
     const val MEGASTRUCTURE_BUILDER = "MEGASTRUCTURE_BUILDER"
+    // Phase 4
+    const val ELECTRICAL_ENGINEER = "ELECTRICAL_ENGINEER"
+    const val SOFTWARE_ENGINEER = "SOFTWARE_ENGINEER"
+    const val SYSTEMS_ENGINEER = "SYSTEMS_ENGINEER"
+    const val AEROSPACE_ENGINEER = "AEROSPACE_ENGINEER"
 
     data class Recipe(val id: String, val name: String, val parentA: String, val parentB: String)
 
@@ -45,6 +50,11 @@ object SynthesisCatalog {
         Recipe(ROCKET_SCIENTIST, "Rocket Scientist", PHYSICIST, ENGINEER),
         Recipe(AI_ARCHITECT, "AI Architect", MATHEMATICIAN, LINGUIST),
         Recipe(MEGASTRUCTURE_BUILDER, "Megastructure Builder", MATERIALS_SCIENTIST, ARCHITECT),
+        // Phase 4: Eras 3–5
+        Recipe(ELECTRICAL_ENGINEER, "Electrical Engineer", PHYSICIST, ENGINEER),
+        Recipe(SOFTWARE_ENGINEER, "Software Engineer", MATHEMATICIAN, ENGINEER),
+        Recipe(SYSTEMS_ENGINEER, "Systems Engineer", SOFTWARE_ENGINEER, ELECTRICAL_ENGINEER),
+        Recipe(AEROSPACE_ENGINEER, "Aerospace Engineer", MECHANICAL_ENGINEER, PHYSICIST),
     )
 
     val byId: Map<String, Recipe> = recipes.associateBy { it.id }

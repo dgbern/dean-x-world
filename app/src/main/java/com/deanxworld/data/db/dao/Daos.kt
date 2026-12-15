@@ -8,6 +8,8 @@ import androidx.room.Upsert
 import com.deanxworld.data.db.entity.AssignmentEntity
 import com.deanxworld.data.db.entity.CitizenEntity
 import com.deanxworld.data.db.entity.ProjectEntity
+import com.deanxworld.data.db.entity.ArtifactEntity
+import com.deanxworld.data.db.entity.DivinePreferenceEntity
 import com.deanxworld.data.db.entity.ProphetCommandEntity
 import com.deanxworld.data.db.entity.PrototypeTrialEntity
 import com.deanxworld.data.db.entity.RoleNeedEntity
@@ -96,4 +98,24 @@ interface ProphetCommandDao {
     @Update suspend fun update(item: ProphetCommandEntity)
     @Query("SELECT * FROM prophet_command ORDER BY id DESC LIMIT :limit") fun observeRecent(limit: Int): Flow<List<ProphetCommandEntity>>
     @Query("DELETE FROM prophet_command") suspend fun deleteAll()
+    // v4
+    @Query("SELECT * FROM prophet_command WHERE id = :id") suspend fun byId(id: Long): ProphetCommandEntity?
+    @Query("SELECT * FROM prophet_command WHERE artifactStatus = 'PENDING' ORDER BY id") suspend fun pendingArtifacts(): List<ProphetCommandEntity>
+}
+
+@Dao
+interface ArtifactDao {
+    @Query("SELECT * FROM artifact WHERE commandId = :commandId ORDER BY version") suspend fun forCommand(commandId: Long): List<ArtifactEntity>
+    @Query("SELECT * FROM artifact WHERE commandId = :commandId ORDER BY version") fun observe(commandId: Long): Flow<List<ArtifactEntity>>
+    @Insert suspend fun insert(item: ArtifactEntity): Long
+    @Query("DELETE FROM artifact") suspend fun deleteAll()
+}
+
+@Dao
+interface DivinePreferenceDao {
+    @Query("SELECT * FROM divine_preference WHERE active = 1 ORDER BY id") suspend fun active(): List<DivinePreferenceEntity>
+    @Query("SELECT * FROM divine_preference WHERE active = 1 ORDER BY id DESC") fun observeActive(): Flow<List<DivinePreferenceEntity>>
+    @Insert suspend fun insert(item: DivinePreferenceEntity): Long
+    @Query("UPDATE divine_preference SET active = :active WHERE id = :id") suspend fun setActive(id: Long, active: Boolean)
+    @Query("DELETE FROM divine_preference") suspend fun deleteAll()
 }

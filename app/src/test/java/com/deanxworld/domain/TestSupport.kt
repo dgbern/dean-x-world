@@ -1,6 +1,9 @@
 package com.deanxworld.domain
 
+import com.deanxworld.domain.model.Artifact
+import com.deanxworld.domain.model.ArtifactStatus
 import com.deanxworld.domain.model.CommandStatus
+import com.deanxworld.domain.model.DivinePreference
 import com.deanxworld.domain.model.ProphetCommand
 import com.deanxworld.domain.repository.CommandRepository
 
@@ -57,6 +60,8 @@ fun WorldSnapshot.withLevel(level: Int) = copy(citizens = citizens.map { it.copy
 
 class InMemoryCommandRepository : CommandRepository {
     val all = MutableStateFlow<List<ProphetCommand>>(emptyList())
+    val arts = MutableStateFlow<List<Artifact>>(emptyList())
+    val prefs = MutableStateFlow<List<DivinePreference>>(emptyList())
     private var nextId = 1L
     override suspend fun active() = all.value.filter { it.status == CommandStatus.ACTIVE }
     override suspend fun completedSince(worldMs: Long) =
@@ -71,4 +76,23 @@ class InMemoryCommandRepository : CommandRepository {
     }
     override suspend fun deleteAll() { all.value = emptyList() }
     override fun observeRecent(limit: Int): Flow<List<ProphetCommand>> = all.map { it.takeLast(limit).reversed() }
+    override suspend fun byId(id: Long) = all.value.firstOrNull { it.id == id }
+    override suspend fun pendingArtifacts() = all.value.filter { it.artifactStatus == ArtifactStatus.PENDING }
+    override suspend fun artifacts(commandId: Long) = arts.value.filter { it.commandId == commandId }.sortedBy { it.version }
+    override suspend fun insertArtifact(artifact: Artifact): Long {
+        val id = arts.value.size + 1L
+        arts.value = arts.value + artifact.copy(id = id)
+        return id
+    }
+    override fun observeArtifacts(commandId: Long): Flow<List<Artifact>> = arts.map { l -> l.filter { it.commandId == commandId } }
+    override suspend fun activePreferences() = prefs.value.filter { it.active }
+    override suspend fun insertPreference(preference: DivinePreference): Long {
+        val id = prefs.value.size + 1L
+        prefs.value = prefs.value + preference.copy(id = id)
+        return id
+    }
+    override suspend fun setPreferenceActive(id: Long, active: Boolean) {
+        prefs.value = prefs.value.map { if (it.id == id) it.copy(active = active) else it }
+    }
+    override fun observePreferences(): Flow<List<DivinePreference>> = prefs.map { l -> l.filter { it.active } }
 }

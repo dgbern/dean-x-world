@@ -20,9 +20,14 @@ Build strictly one phase at a time. Do not jump ahead.
 - **Phase 1 (Core Engine & Persistence):** Data models (WorldState, Citizen, Role, TechNode, Project), Room Database setup, 200 seed characters, 1000x offline time calculator, Attention Bandwidth allocation, and basic autonomous R&D loop. Minimal debug UI to verify ticks and offline catch-up.
 - **Phase 2 (Evolution & World Mechanics):** Role-Synthesis Matrix (Controlled Seeding with population cap), Creative Friction (Design Styles), and Trial-and-Error prototype loop.
 - **Phase 3 (Prophet & Dashboard UI) — done (v0.3.0):** Top-down Live World canvas (pan/zoom, code-drawn zones, citizens moving by real assignments), Prophet's Executive Digest on launch (from `sim_event`, capped at 5,000 events / 1,000 trials), Command bar with a local rule-based Prophet parser behind `ProphetRepository` (decrees become `USER_COMMAND` work at priority 100), bottom tabs World / Civic / Projects / Tech Tree / Chronicle, Debug screen behind the top-bar dev icon. Room v3 (`prophet_command`, `world_state.lastDigestWorldMs`) via non-destructive `MIGRATION_2_3`.
-- **Phase 4 (Hybrid API Integration):** Connect the `ProphetRepository` to a free-tier LLM API (e.g., Gemini API) using compact JSON state summaries (`ProphetContext`) for natural Prophet dialogue and command parsing, real artifact generation (`compose`), revisions, and a `DivinePreference` memory table. Swap the implementation in `AppContainer`; keep `LocalProphetRepository` as the offline fallback.
+- **Phase 4 (Hybrid API Integration) — done (v0.4.0):** `GeminiProphetRepository` (gemini-flash-latest, `X-goog-api-key`) behind `FallbackProphetRepository`, which answers with `LocalProphetRepository` on any failure. Real artifacts for finished decrees (poems, theses, code, dedications) written in the background by `ArtifactUseCase`, versioned in `artifact`; the Revise loop (`ReviseUseCase`) runs a revision project on citizen bandwidth; `divine_preference` stores learned taste rules that go into every prompt. Eras 3–5 (54 techs) and four new specialists. Room v4 via non-destructive `MIGRATION_3_4`.
 
-## 4. Workflow Rules
+## 4. Secrets
+- The Gemini key lives **only** in the gitignored `local.properties` as `GEMINI_API_KEY=...`, read into `BuildConfig.GEMINI_API_KEY` at build time. Never hardcode it, log it, put it in tests, memory or docs, or commit it. Before every push run `git log -p --all | grep -c "<first 8 chars of the key>"` and expect 0.
+- The optional override typed on the Debug screen is kept in private SharedPreferences (`prophet_settings`), excluded from Android backups.
+- The key ends up inside the debug APK (that is how BuildConfig works). Fine for a personal sideloaded build; never distribute the APK.
+
+## 5. Workflow Rules
 - Always refer to `DESIGN.md` before designing new mechanics.
 - Keep files modular and concise.
 - On-device tests: `connectedDebugAndroidTest` **uninstalls the app afterwards and wipes the user's world**. Back up the DB first (`adb exec-out run-as com.deanxworld cat databases/dean_x_world.db` plus `-wal`/`-shm`), or install both APKs with `adb install -r` and run `adb shell am instrument -w com.deanxworld.test/androidx.test.runner.AndroidJUnitRunner`.

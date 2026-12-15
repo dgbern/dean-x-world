@@ -16,19 +16,33 @@ object DecreePlanner {
     const val CONSTRUCTION_COST = 1_500L * 100
     const val CREATIVE_COST = 300L * 100
 
-    fun addProject(snapshot: WorldSnapshot, kind: ProjectKind, title: String, config: EngineConfig = EngineConfig()): Pair<WorldSnapshot, Project> {
-        require(kind == ProjectKind.CONSTRUCTION || kind == ProjectKind.CREATIVE)
+    /** Phase 4: a revision redoes this share of the original work. */
+    const val REVISION_PCT = 40L
+
+    fun addProject(
+        snapshot: WorldSnapshot,
+        kind: ProjectKind,
+        title: String,
+        config: EngineConfig = EngineConfig(),
+        revision: Boolean = false,
+    ): Pair<WorldSnapshot, Project> {
+        require(kind == ProjectKind.CONSTRUCTION || kind == ProjectKind.CREATIVE || kind == ProjectKind.SOFTWARE)
         val eraFactor = snapshot.world.currentEra + 1L
+        val base = eraFactor * if (kind == ProjectKind.CONSTRUCTION) CONSTRUCTION_COST else CREATIVE_COST
         val project = Project(
             id = (snapshot.projects.maxOfOrNull { it.id } ?: 0L) + 1,
             title = title,
             kind = kind,
             origin = ProjectOrigin.USER_COMMAND,
             techId = null,
-            requiredRoleId = if (kind == ProjectKind.CONSTRUCTION) RoleCatalog.BUILDER else RoleCatalog.STORYTELLER,
+            requiredRoleId = when (kind) {
+                ProjectKind.CONSTRUCTION -> RoleCatalog.BUILDER
+                ProjectKind.SOFTWARE -> RoleCatalog.THINKER
+                else -> RoleCatalog.STORYTELLER
+            },
             status = ProjectStatus.ACTIVE,
             priority = RndPlanner.DECREE_PRIORITY,
-            workRequired = eraFactor * if (kind == ProjectKind.CONSTRUCTION) CONSTRUCTION_COST else CREATIVE_COST,
+            workRequired = if (revision) base * REVISION_PCT / 100 else base,
             workDone = 0,
             maxAssignees = config.decreeMaxAssignees,
             createdAtWorldMs = snapshot.world.worldTimeMs,

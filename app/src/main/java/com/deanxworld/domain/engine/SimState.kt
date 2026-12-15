@@ -83,7 +83,10 @@ internal class SimState(snapshot: WorldSnapshot) {
         val saved = snapshot.techStates.associateBy { it.techId }
         for (node in TechCatalog.nodes) {
             val s = saved[node.id]
-            map[node.id] = MTech(s?.status ?: TechStatus.LOCKED, s?.unlockedAtWorldMs)
+            // Phase 4: a node added to the catalog after this world was saved opens up
+            // if everything it needs is already known.
+            val fresh = if (node.prerequisites.all { map[it]?.status == TechStatus.UNLOCKED }) TechStatus.AVAILABLE else TechStatus.LOCKED
+            map[node.id] = MTech(s?.status ?: fresh, s?.unlockedAtWorldMs)
         }
     }
 

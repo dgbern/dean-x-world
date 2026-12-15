@@ -64,6 +64,7 @@ import com.deanxworld.domain.usecase.DigestUseCase
 import com.deanxworld.ui.chronicle.ChronicleTab
 import com.deanxworld.ui.civic.CivicTab
 import com.deanxworld.ui.projects.ProjectsTab
+import com.deanxworld.ui.projects.WorkViewer
 import com.deanxworld.ui.tech.TechTreeTab
 import com.deanxworld.ui.world.WorldTab
 
@@ -84,6 +85,10 @@ fun MainScreen(
     onOpenDigest: () -> Unit,
     onDismissDigest: () -> Unit,
     debugContent: @Composable (Modifier) -> Unit,
+    onOpenWork: (Long?) -> Unit = {},
+    onRevise: (Long, String) -> Unit = { _, _ -> },
+    onForgetPreference: (Long) -> Unit = {},
+    onDismissNotice: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.WORLD) }
     var showDebug by rememberSaveable { mutableStateOf(false) }
@@ -142,15 +147,41 @@ fun MainScreen(
                     when (tab) {
                         Tab.WORLD -> WorldTab(snapshot, isSystemInDarkTheme())
                         Tab.CIVIC -> CivicTab(snapshot)
-                        Tab.PROJECTS -> ProjectsTab(snapshot, state.commands)
+                        Tab.PROJECTS -> ProjectsTab(snapshot, state.commands, state.preferences, onOpenWork, onForgetPreference)
                         Tab.TECH -> TechTreeTab(snapshot)
                         Tab.CHRONICLE -> ChronicleTab(state.events)
                     }
                 }
                 state.digest?.let { DigestCard(it, onDismissDigest, Modifier.align(Alignment.TopCenter).padding(12.dp)) }
             }
+            state.openCommandId?.let { id ->
+                state.commands.firstOrNull { it.id == id }?.let { c ->
+                    WorkViewer(
+                        command = c,
+                        artifacts = state.openArtifacts,
+                        revisionActive = state.commands.firstOrNull { it.parentCommandId == id && it.status == CommandStatus.ACTIVE },
+                        onRevise = { onRevise(id, it) },
+                        onClose = { onOpenWork(null) },
+                    )
+                }
+            }
             state.lastReply?.let { ProphetReply(it, onDismissReply) }
+            state.notice?.let { Notice(it, onDismissNotice) }
             CommandBar(state.sending, onIssue)
+        }
+    }
+}
+
+@Composable
+private fun Notice(text: String, onDismiss: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+        Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onDismiss) { Text("OK") }
         }
     }
 }

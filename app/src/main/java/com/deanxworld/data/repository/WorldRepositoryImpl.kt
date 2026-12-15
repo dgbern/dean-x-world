@@ -48,6 +48,7 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
             db.prototypeTrialDao().deleteAll()
             db.roleNeedDao().deleteAll()
             db.prophetCommandDao().deleteAll()
+            db.artifactDao().deleteAll()
             db.projectDao().deleteAll()
             db.citizenDao().deleteAll()
             db.techDao().deleteAll()

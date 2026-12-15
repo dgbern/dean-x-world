@@ -107,6 +107,7 @@ data class WorldLayout(val walkers: List<Walker>, val sites: List<Site>, val tea
             ProjectKind.ARCHIVE -> Zone.ARCHIVE
             ProjectKind.PROTOTYPE -> Zone.PROTOTYPE_AREA
             ProjectKind.CREATIVE -> Zone.SANCTUARY
+            ProjectKind.SOFTWARE -> Zone.RESEARCH_HUB
             ProjectKind.CONSTRUCTION -> Zone.MAKER_YARDS
             ProjectKind.RESEARCH ->
                 if (requiredRoleId == RoleCatalog.MAKER || requiredRoleId == RoleCatalog.BUILDER) Zone.MAKER_YARDS

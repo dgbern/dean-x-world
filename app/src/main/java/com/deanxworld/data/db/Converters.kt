@@ -1,6 +1,8 @@
 package com.deanxworld.data.db
 
 import androidx.room.TypeConverter
+import com.deanxworld.domain.model.ArtifactFormat
+import com.deanxworld.domain.model.ArtifactStatus
 import com.deanxworld.domain.model.CommandIntent
 import com.deanxworld.domain.model.CommandStatus
 import com.deanxworld.domain.model.MethodStyle
@@ -44,4 +46,10 @@ class Converters {
     @TypeConverter fun commandIntent(v: String): CommandIntent = CommandIntent.valueOf(v)
     @TypeConverter fun commandStatus(v: CommandStatus): String = v.name
     @TypeConverter fun commandStatus(v: String): CommandStatus = CommandStatus.valueOf(v)
+
+    // v4
+    @TypeConverter fun artifactStatus(v: ArtifactStatus): String = v.name
+    @TypeConverter fun artifactStatus(v: String): ArtifactStatus = ArtifactStatus.valueOf(v)
+    @TypeConverter fun artifactFormat(v: ArtifactFormat): String = v.name
+    @TypeConverter fun artifactFormat(v: String): ArtifactFormat = ArtifactFormat.valueOf(v)
 }

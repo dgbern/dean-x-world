@@ -89,6 +89,8 @@ enum class ProjectKind {
     CONSTRUCTION,
     /** Phase 3: a work of art decreed by the user ("Write a poem"). */
     CREATIVE,
+    /** Phase 4: a program decreed by the user ("Write code that…"). */
+    SOFTWARE,
 }
 enum class ProjectOrigin { AUTONOMOUS, USER_COMMAND }
 enum class ProjectStatus { ACTIVE, COMPLETED, CANCELLED }
@@ -129,6 +131,7 @@ enum class SimEventType {
     CITIZEN_LEVEL_UP, ERA_ADVANCED, CATCH_UP,
     NEED_RAISED, SPECIALIST_SEEDED, CITIZEN_UPSKILLED, PROTOTYPE_SUCCEEDED, PROTOTYPE_FAILED,
     COMMAND_ISSUED, COMMAND_COMPLETED,
+    ARTIFACT_READY, PREFERENCE_LEARNED,
 }
 
 enum class NeedReason { SPECIALIST_ABSENT, PROTOTYPE_FAILURE, PARENT_OF, DEBUG }
@@ -183,7 +186,15 @@ data class WorldSnapshot(
     val focusTechIds: Set<String> = emptySet(),
 )
 
-enum class CommandIntent { RESEARCH, BUILD, CREATE, UNKNOWN }
+enum class CommandIntent {
+    RESEARCH, BUILD, CREATE, UNKNOWN,
+    /** Phase 4: the user's critique of a finished work; reworks it as a new version. */
+    REVISE,
+}
+
+/** Phase 4: where a decree's finished work stands. */
+enum class ArtifactStatus { NONE, PENDING, READY }
+enum class ArtifactFormat { PROSE, VERSE, CODE }
 enum class CommandStatus { ACTIVE, COMPLETED, REJECTED }
 
 /** A decree the user gave the Prophet, and what came of it. */
@@ -201,4 +212,31 @@ data class ProphetCommand(
     val artifact: String? = null,
     val createdAtWorldMs: Long,
     val completedAtWorldMs: Long? = null,
+    /** Phase 4: for a REVISE decree, the decree whose work is being revised. */
+    val parentCommandId: Long? = null,
+    val artifactStatus: ArtifactStatus = ArtifactStatus.NONE,
+)
+
+/** Phase 4: one version of a decree's finished work. */
+data class Artifact(
+    val id: Long = 0,
+    val commandId: Long,
+    val version: Int,
+    val title: String,
+    val format: ArtifactFormat,
+    val content: String,
+    /** "GEMINI" or "LOCAL". */
+    val source: String,
+    /** The critique that produced this version (null for v1). */
+    val critique: String? = null,
+    val createdAtWorldMs: Long,
+)
+
+/** Phase 4: a concise taste rule the civilization learned from the Creator's feedback. */
+data class DivinePreference(
+    val id: Long = 0,
+    val rule: String,
+    val sourceCommandId: Long?,
+    val createdAtWorldMs: Long,
+    val active: Boolean = true,
 )
