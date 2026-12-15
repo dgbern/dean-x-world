@@ -33,7 +33,7 @@ class CatchUpUseCase(private val session: WorldSession) {
         val worldDelta = TimeScale.realToWorldMs(realDelta, loaded.world.timeScale)
 
         val mark = TimeSource.Monotonic.markNow()
-        val result = session.engine.advance(loaded, loaded.world.worldTimeMs + worldDelta)
+        val result = session.advance(loaded, loaded.world.worldTimeMs + worldDelta)
         val computeMs = mark.elapsedNow().inWholeMilliseconds
 
         val world = if (liveTick) {
@@ -54,7 +54,7 @@ class CatchUpUseCase(private val session: WorldSession) {
             message = "Away ${TimeScale.formatRealSpan(realDelta)} → simulated " +
                 "${TimeScale.formatWorldSpan(worldDelta)} in $computeMs ms (${result.steps} steps)",
         )
-        session.repository.saveSnapshot(snapshot, events)
+        session.repository.saveSnapshot(snapshot, events, result.trials)
         Report(snapshot, realDelta, worldDelta, computeMs, result.steps)
     }
 }

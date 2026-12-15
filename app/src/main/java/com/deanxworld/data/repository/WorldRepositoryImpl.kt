@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.deanxworld.data.db.AppDatabase
 import com.deanxworld.data.mapper.toDomain
 import com.deanxworld.data.mapper.toEntity
+import com.deanxworld.domain.model.PrototypeTrial
 import com.deanxworld.domain.model.SimEvent
 import com.deanxworld.domain.model.WorldSnapshot
 import com.deanxworld.domain.repository.WorldRepository
@@ -29,32 +30,35 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
                 techStates = db.techDao().getAll().map { it.toDomain() },
                 projects = db.projectDao().getAll().map { it.toDomain() },
                 assignments = db.assignmentDao().getAll().map { it.toDomain() },
+                needs = db.roleNeedDao().getAll().map { it.toDomain() },
             )
         }
         cache = loaded
         return loaded
     }
 
-    override suspend fun saveSnapshot(snapshot: WorldSnapshot, newEvents: List<SimEvent>) {
-        db.withTransaction { write(snapshot, newEvents) }
+    override suspend fun saveSnapshot(snapshot: WorldSnapshot, newEvents: List<SimEvent>, newTrials: List<PrototypeTrial>) {
+        db.withTransaction { write(snapshot, newEvents, newTrials) }
         cache = snapshot
     }
 
     override suspend fun replaceWorld(snapshot: WorldSnapshot, newEvents: List<SimEvent>) {
         db.withTransaction {
             db.assignmentDao().deleteAll()
+            db.prototypeTrialDao().deleteAll()
+            db.roleNeedDao().deleteAll()
             db.projectDao().deleteAll()
             db.citizenDao().deleteAll()
             db.techDao().deleteAll()
             db.roleDao().deleteAll()
             db.simEventDao().deleteAll()
             db.worldStateDao().deleteAll()
-            write(snapshot, newEvents)
+            write(snapshot, newEvents, emptyList())
         }
         cache = snapshot
     }
 
-    private suspend fun write(snapshot: WorldSnapshot, newEvents: List<SimEvent>) {
+    private suspend fun write(snapshot: WorldSnapshot, newEvents: List<SimEvent>, newTrials: List<PrototypeTrial>) {
         db.worldStateDao().upsert(snapshot.world.toEntity())
         db.roleDao().upsertAll(snapshot.roles.map { it.toEntity() })
         db.citizenDao().upsertAll(snapshot.citizens.map { it.toEntity() })
@@ -62,9 +66,14 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
         db.projectDao().upsertAll(snapshot.projects.map { it.toEntity() })
         db.assignmentDao().deleteAll()
         db.assignmentDao().insertAll(snapshot.assignments.map { it.toEntity() })
+        db.roleNeedDao().upsertAll(snapshot.needs.map { it.toEntity() })
         if (newEvents.isNotEmpty()) db.simEventDao().insertAll(newEvents.map { it.toEntity() })
+        if (newTrials.isNotEmpty()) db.prototypeTrialDao().insertAll(newTrials.map { it.toEntity() })
     }
 
     override fun observeRecentEvents(limit: Int): Flow<List<SimEvent>> =
         db.simEventDao().observeRecent(limit).map { list -> list.map { it.toDomain() } }
+
+    override fun observeRecentTrials(limit: Int): Flow<List<PrototypeTrial>> =
+        db.prototypeTrialDao().observeRecent(limit).map { list -> list.map { it.toDomain() } }
 }

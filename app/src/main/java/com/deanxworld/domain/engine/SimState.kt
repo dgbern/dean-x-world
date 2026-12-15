@@ -4,6 +4,10 @@ import com.deanxworld.domain.catalog.TechCatalog
 import com.deanxworld.domain.model.Assignment
 import com.deanxworld.domain.model.Citizen
 import com.deanxworld.domain.model.Project
+import com.deanxworld.domain.model.PrototypeTrial
+import com.deanxworld.domain.model.Role
+import com.deanxworld.domain.model.RoleNeed
+import com.deanxworld.domain.model.TrialOverride
 import com.deanxworld.domain.model.ProjectKind
 import com.deanxworld.domain.model.ProjectOrigin
 import com.deanxworld.domain.model.ProjectStatus
@@ -14,16 +18,18 @@ import com.deanxworld.domain.model.WorldSnapshot
 
 internal class MCitizen(val base: Citizen) {
     val id get() = base.id
-    val roleId get() = base.roleId
+    /** Mutable only for Phase 2 cross-training near the population cap. */
+    var roleId = base.roleId
     val bandwidth get() = base.focusBandwidth
     var level = base.skillLevel
     var xp = base.skillXp
-    /** Ids of research projects this citizen is spending bandwidth on. */
+    /** Ids of research or prototype projects this citizen is spending bandwidth on. */
     val research = ArrayList<Long>(1)
     var onArchive = false
 
     fun freeBandwidth() = bandwidth - research.size
-    fun toModel() = base.copy(skillLevel = level, skillXp = xp)
+    fun member() = Member(roleId, level, base.methodStyle, base.scaleStyle)
+    fun toModel() = base.copy(roleId = roleId, skillLevel = level, skillXp = xp)
 }
 
 internal class MProject(val base: Project) {
@@ -31,10 +37,17 @@ internal class MProject(val base: Project) {
     var status = base.status
     var workDone = base.workDone
     var completedAt = base.completedAtWorldMs
+    var attempt = base.attempt
+    var retryBonusBp = base.retryBonusBp
+    var lastRootCause = base.lastRootCause
+    var styleFlavor = base.styleFlavor
     /** citizenId -> assignedAtWorldMs, insertion-ordered. */
     val assignees = LinkedHashMap<Long, Long>()
 
-    fun toModel() = base.copy(status = status, workDone = workDone, completedAtWorldMs = completedAt)
+    fun toModel() = base.copy(
+        status = status, workDone = workDone, completedAtWorldMs = completedAt,
+        attempt = attempt, retryBonusBp = retryBonusBp, lastRootCause = lastRootCause, styleFlavor = styleFlavor,
+    )
 }
 
 internal class MTech(var status: TechStatus, var unlockedAt: Long?)
@@ -45,10 +58,21 @@ internal class SimState(snapshot: WorldSnapshot) {
     var worldTimeMs = baseWorld.worldTimeMs
     val rng = DeterministicRandom(baseWorld.rngState)
     var currentEra = baseWorld.currentEra
-    val roles = snapshot.roles
+    val populationCap = baseWorld.populationCap
+    val roles: MutableList<Role> = snapshot.roles.toMutableList()
 
-    val citizens: List<MCitizen> = snapshot.citizens.sortedBy { it.id }.map(::MCitizen)
-    private val citizenById = citizens.associateBy { it.id }
+    val citizens: MutableList<MCitizen> = snapshot.citizens.sortedBy { it.id }.map(::MCitizen).toMutableList()
+    private val citizenById = HashMap<Long, MCitizen>().also { m -> citizens.forEach { m[it.id] = it } }
+    private val roleCounts = HashMap<String, Int>().also { m -> citizens.forEach { m.merge(it.roleId, 1, Int::plus) } }
+
+    /** Phase 2: role needs keyed by role id. */
+    val needs = HashMap<String, RoleNeed>().also { m -> snapshot.needs.forEach { m[it.roleId] = it } }
+
+    /** Needs in processing order. Sorting (not map order) keeps split advances identical. */
+    fun needsInOrder(): List<RoleNeed> = needs.values.sortedWith(NEED_ORDER)
+    val trials = ArrayList<PrototypeTrial>()
+    var trialOverride: TrialOverride? = null
+    var overrideUsed = false
 
     val tech: LinkedHashMap<String, MTech> = LinkedHashMap<String, MTech>().also { map ->
         val saved = snapshot.techStates.associateBy { it.techId }
@@ -78,6 +102,25 @@ internal class SimState(snapshot: WorldSnapshot) {
 
     fun citizen(id: Long) = citizenById.getValue(id)
 
+    fun roleHasCitizens(roleId: String) = (roleCounts[roleId] ?: 0) > 0
+    fun roleCount(roleId: String) = roleCounts[roleId] ?: 0
+
+    fun addCitizen(c: MCitizen) {
+        citizens.add(c)
+        citizenById[c.id] = c
+        roleCounts.merge(c.roleId, 1, Int::plus)
+    }
+
+    fun changeRole(c: MCitizen, roleId: String) {
+        roleCounts.merge(c.roleId, -1, Int::plus)
+        c.roleId = roleId
+        roleCounts.merge(roleId, 1, Int::plus)
+    }
+
+    fun nextCitizenId(): Long = (citizens.maxOfOrNull { it.id } ?: 0L) + 1
+
+    fun team(p: MProject): List<Member> = p.assignees.keys.map { citizen(it).member() }
+
     fun archive(): MProject =
         projects.firstOrNull { it.base.kind == ProjectKind.ARCHIVE && it.status == ProjectStatus.ACTIVE }
             ?: MProject(
@@ -89,8 +132,9 @@ internal class SimState(snapshot: WorldSnapshot) {
                 ),
             ).also { projects.add(it) }
 
+    /** Research and prototype projects: everything that competes for focus, minus the archive. */
     fun activeResearch(): List<MProject> =
-        projects.filter { it.status == ProjectStatus.ACTIVE && it.base.kind == ProjectKind.RESEARCH }
+        projects.filter { it.status == ProjectStatus.ACTIVE && it.base.kind != ProjectKind.ARCHIVE }
 
     fun log(type: com.deanxworld.domain.model.SimEventType, refId: String?, message: String) {
         events.add(SimEvent(worldTimeMs = worldTimeMs, type = type, refId = refId, message = message))
@@ -98,14 +142,17 @@ internal class SimState(snapshot: WorldSnapshot) {
 
     fun toSnapshot(finalWorldTimeMs: Long): WorldSnapshot = WorldSnapshot(
         world = baseWorld.copy(worldTimeMs = finalWorldTimeMs, rngState = rng.state, currentEra = currentEra),
-        roles = roles,
+        roles = roles.toList(),
         citizens = citizens.map { it.toModel() },
         techStates = tech.map { (id, t) -> TechState(id, t.status, t.unlockedAt) },
         projects = projects.map { it.toModel() },
         assignments = projects.flatMap { p -> p.assignees.map { (cid, at) -> Assignment(cid, p.id, at) } }
             .sortedWith(compareBy({ it.projectId }, { it.citizenId })),
+        needs = needsInOrder(),
     )
 }
+
+internal val NEED_ORDER: Comparator<RoleNeed> = compareBy({ it.requestedAtWorldMs }, { it.roleId })
 
 internal object TechRules {
     /** LOCKED nodes whose prerequisites are all UNLOCKED become AVAILABLE. */

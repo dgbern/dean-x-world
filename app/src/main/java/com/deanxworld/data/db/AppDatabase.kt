@@ -8,6 +8,8 @@ import androidx.room.TypeConverters
 import com.deanxworld.data.db.dao.AssignmentDao
 import com.deanxworld.data.db.dao.CitizenDao
 import com.deanxworld.data.db.dao.ProjectDao
+import com.deanxworld.data.db.dao.PrototypeTrialDao
+import com.deanxworld.data.db.dao.RoleNeedDao
 import com.deanxworld.data.db.dao.RoleDao
 import com.deanxworld.data.db.dao.SimEventDao
 import com.deanxworld.data.db.dao.TechDao
@@ -15,6 +17,8 @@ import com.deanxworld.data.db.dao.WorldStateDao
 import com.deanxworld.data.db.entity.AssignmentEntity
 import com.deanxworld.data.db.entity.CitizenEntity
 import com.deanxworld.data.db.entity.ProjectEntity
+import com.deanxworld.data.db.entity.PrototypeTrialEntity
+import com.deanxworld.data.db.entity.RoleNeedEntity
 import com.deanxworld.data.db.entity.RoleEntity
 import com.deanxworld.data.db.entity.SimEventEntity
 import com.deanxworld.data.db.entity.TechStateEntity
@@ -24,8 +28,9 @@ import com.deanxworld.data.db.entity.WorldStateEntity
     entities = [
         WorldStateEntity::class, RoleEntity::class, CitizenEntity::class, TechStateEntity::class,
         ProjectEntity::class, AssignmentEntity::class, SimEventEntity::class,
+        RoleNeedEntity::class, PrototypeTrialEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -37,9 +42,15 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
     abstract fun assignmentDao(): AssignmentDao
     abstract fun simEventDao(): SimEventDao
+    abstract fun roleNeedDao(): RoleNeedDao
+    abstract fun prototypeTrialDao(): PrototypeTrialDao
 
     companion object {
         fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "dean_x_world.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, NAME)
+                .addMigrations(MIGRATION_1_2)
+                .build()
+
+        const val NAME = "dean_x_world.db"
     }
 }

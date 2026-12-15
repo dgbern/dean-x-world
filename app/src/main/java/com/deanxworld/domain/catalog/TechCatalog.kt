@@ -24,7 +24,7 @@ object TechCatalog {
         return TechNode(id, name, era, cost, role, pre.toList())
     }
 
-    val nodes: List<TechNode> = listOf(
+    private val baseNodes: List<TechNode> = listOf(
         // Era 0 — Primordial
         n("SPOKEN_LANGUAGE", "Spoken Language", 0, STORYTELLER),
         n("FIRE_MASTERY", "Fire Mastery", 0, MAKER),
@@ -59,6 +59,38 @@ object TechCatalog {
         n("LOGISTICS", "Logistics", 2, ORGANIZER, "CIVIC_PLANNING", "WHEEL"),
         n("UNIVERSITIES", "Universities", 2, ORGANIZER, "PRINTING", "SCIENTIFIC_METHOD"),
     )
+
+    /** Phase 2: the synthesized specialist each tech benefits from (Era 0 has none). */
+    private val specialists: Map<String, String> = with(SynthesisCatalog) {
+        mapOf(
+            "WHEEL" to ENGINEER, "MECHANICS" to ENGINEER, "PRECISION_TOOLS" to ENGINEER,
+            "METALLURGY" to MATERIALS_SCIENTIST, "POTTERY_KILNS" to MATERIALS_SCIENTIST,
+            "ARCHITECTURE" to ARCHITECT, "CIVIL_ENGINEERING" to ARCHITECT,
+            "MATHEMATICS" to MATHEMATICIAN,
+            "WRITING" to LINGUIST, "PRINTING" to LINGUIST,
+            "ASTRONOMY" to NATURAL_PHILOSOPHER, "OPTICS" to NATURAL_PHILOSOPHER, "SCIENTIFIC_METHOD" to NATURAL_PHILOSOPHER,
+            "CIVIC_PLANNING" to CIVIC_PLANNER, "LOGISTICS" to CIVIC_PLANNER,
+            "STEAM_POWER" to PHYSICIST,
+            "CHEMISTRY" to CHEMIST,
+            "UNIVERSITIES" to EDUCATOR,
+        )
+    }
+
+    private val retrySpecialists: Map<String, String> = mapOf("STEAM_POWER" to SynthesisCatalog.MECHANICAL_ENGINEER)
+
+    /** Phase 2: the 11 hands-on techs that roll for success when their work is done. */
+    val prototypeIds: Set<String> = setOf(
+        "POTTERY_KILNS", "METALLURGY", "WHEEL", "MASONRY", "OPTICS", "PRINTING",
+        "MECHANICS", "PRECISION_TOOLS", "STEAM_POWER", "CHEMISTRY", "CIVIL_ENGINEERING",
+    )
+
+    val nodes: List<TechNode> = baseNodes.map {
+        it.copy(
+            specialistRoleId = specialists[it.id],
+            retrySpecialistRoleId = retrySpecialists[it.id],
+            isPrototype = it.id in prototypeIds,
+        )
+    }
 
     val byId: Map<String, TechNode> = nodes.associateBy { it.id }
 

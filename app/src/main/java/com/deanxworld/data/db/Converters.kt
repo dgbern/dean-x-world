@@ -1,9 +1,14 @@
 package com.deanxworld.data.db
 
 import androidx.room.TypeConverter
+import com.deanxworld.domain.model.MethodStyle
+import com.deanxworld.domain.model.NeedReason
+import com.deanxworld.domain.model.NeedStatus
 import com.deanxworld.domain.model.ProjectKind
 import com.deanxworld.domain.model.ProjectOrigin
 import com.deanxworld.domain.model.ProjectStatus
+import com.deanxworld.domain.model.RootCause
+import com.deanxworld.domain.model.ScaleStyle
 import com.deanxworld.domain.model.SimEventType
 import com.deanxworld.domain.model.TechStatus
 
@@ -19,4 +24,16 @@ class Converters {
     @TypeConverter fun projectStatus(v: String): ProjectStatus = ProjectStatus.valueOf(v)
     @TypeConverter fun eventType(v: SimEventType): String = v.name
     @TypeConverter fun eventType(v: String): SimEventType = SimEventType.valueOf(v)
+
+    // v2
+    @TypeConverter fun methodStyle(v: MethodStyle): String = v.name
+    @TypeConverter fun methodStyle(v: String): MethodStyle = MethodStyle.valueOf(v)
+    @TypeConverter fun scaleStyle(v: ScaleStyle): String = v.name
+    @TypeConverter fun scaleStyle(v: String): ScaleStyle = ScaleStyle.valueOf(v)
+    @TypeConverter fun rootCause(v: RootCause?): String? = v?.name
+    @TypeConverter fun rootCause(v: String?): RootCause? = v?.let(RootCause::valueOf)
+    @TypeConverter fun needReason(v: NeedReason): String = v.name
+    @TypeConverter fun needReason(v: String): NeedReason = NeedReason.valueOf(v)
+    @TypeConverter fun needStatus(v: NeedStatus): String = v.name
+    @TypeConverter fun needStatus(v: String): NeedStatus = NeedStatus.valueOf(v)
 }

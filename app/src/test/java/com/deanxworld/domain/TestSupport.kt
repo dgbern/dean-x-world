@@ -1,5 +1,9 @@
 package com.deanxworld.domain
 
+import com.deanxworld.domain.model.NeedReason
+import com.deanxworld.domain.model.NeedStatus
+import com.deanxworld.domain.model.PrototypeTrial
+import com.deanxworld.domain.model.RoleNeed
 import com.deanxworld.domain.model.SimEvent
 import com.deanxworld.domain.model.WorldSnapshot
 import com.deanxworld.domain.repository.WorldRepository
@@ -18,14 +22,30 @@ class InMemoryWorldRepository : WorldRepository {
     var saves = 0
 
     override suspend fun loadSnapshot() = snapshot
-    override suspend fun saveSnapshot(snapshot: WorldSnapshot, newEvents: List<SimEvent>) {
+    val trials = MutableStateFlow<List<PrototypeTrial>>(emptyList())
+
+    override suspend fun saveSnapshot(snapshot: WorldSnapshot, newEvents: List<SimEvent>, newTrials: List<PrototypeTrial>) {
         this.snapshot = snapshot
         events.value = events.value + newEvents
+        trials.value = trials.value + newTrials
         saves++
     }
     override suspend fun replaceWorld(snapshot: WorldSnapshot, newEvents: List<SimEvent>) {
         events.value = emptyList()
-        saveSnapshot(snapshot, newEvents)
+        trials.value = emptyList()
+        saveSnapshot(snapshot, newEvents, emptyList())
     }
     override fun observeRecentEvents(limit: Int): Flow<List<SimEvent>> = events.map { it.takeLast(limit).reversed() }
+    override fun observeRecentTrials(limit: Int): Flow<List<PrototypeTrial>> = trials.map { it.takeLast(limit).reversed() }
 }
+
+/** Phase 2 helpers. */
+fun WorldSnapshot.withNeeds(vararg roleIds: String): WorldSnapshot = copy(
+    needs = needs + roleIds.mapIndexed { i, id ->
+        RoleNeed(id, NeedReason.DEBUG, null, world.worldTimeMs + i, NeedStatus.PENDING)
+    },
+)
+
+fun WorldSnapshot.withCap(cap: Int) = copy(world = world.copy(populationCap = cap))
+
+fun WorldSnapshot.withLevel(level: Int) = copy(citizens = citizens.map { it.copy(skillLevel = level) })

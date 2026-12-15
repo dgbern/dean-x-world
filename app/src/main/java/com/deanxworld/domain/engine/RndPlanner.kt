@@ -26,7 +26,9 @@ internal class RndPlanner(private val config: EngineConfig) {
             s.projects.add(
                 MProject(
                     Project(
-                        id = s.nextProjectId++, title = "Research: ${node.name}", kind = ProjectKind.RESEARCH,
+                        id = s.nextProjectId++,
+                        title = if (node.isPrototype) "Prototype: ${node.name}" else "Research: ${node.name}",
+                        kind = if (node.isPrototype) ProjectKind.PROTOTYPE else ProjectKind.RESEARCH,
                         origin = ProjectOrigin.AUTONOMOUS, techId = node.id, requiredRoleId = node.disciplineRoleId,
                         status = ProjectStatus.ACTIVE, priority = 0, workRequired = node.cost, workDone = 0,
                         maxAssignees = config.maxAssigneesPerProject, createdAtWorldMs = s.worldTimeMs,

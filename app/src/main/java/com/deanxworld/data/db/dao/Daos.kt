@@ -7,6 +7,8 @@ import androidx.room.Upsert
 import com.deanxworld.data.db.entity.AssignmentEntity
 import com.deanxworld.data.db.entity.CitizenEntity
 import com.deanxworld.data.db.entity.ProjectEntity
+import com.deanxworld.data.db.entity.PrototypeTrialEntity
+import com.deanxworld.data.db.entity.RoleNeedEntity
 import com.deanxworld.data.db.entity.RoleEntity
 import com.deanxworld.data.db.entity.SimEventEntity
 import com.deanxworld.data.db.entity.TechStateEntity
@@ -61,4 +63,18 @@ interface SimEventDao {
     @Query("SELECT * FROM sim_event ORDER BY id DESC LIMIT :limit") fun observeRecent(limit: Int): Flow<List<SimEventEntity>>
     @Query("SELECT * FROM sim_event WHERE worldTimeMs > :sinceWorldMs ORDER BY id") suspend fun since(sinceWorldMs: Long): List<SimEventEntity>
     @Query("DELETE FROM sim_event") suspend fun deleteAll()
+}
+
+@Dao
+interface RoleNeedDao {
+    @Query("SELECT * FROM role_need ORDER BY requestedAtWorldMs, roleId") suspend fun getAll(): List<RoleNeedEntity>
+    @Upsert suspend fun upsertAll(items: List<RoleNeedEntity>)
+    @Query("DELETE FROM role_need") suspend fun deleteAll()
+}
+
+@Dao
+interface PrototypeTrialDao {
+    @Insert suspend fun insertAll(items: List<PrototypeTrialEntity>)
+    @Query("SELECT * FROM prototype_trial ORDER BY id DESC LIMIT :limit") fun observeRecent(limit: Int): Flow<List<PrototypeTrialEntity>>
+    @Query("DELETE FROM prototype_trial") suspend fun deleteAll()
 }

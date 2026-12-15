@@ -8,6 +8,7 @@ import com.deanxworld.domain.repository.WorldRepository
 import com.deanxworld.domain.usecase.AdvanceUseCase
 import com.deanxworld.domain.usecase.CatchUpUseCase
 import com.deanxworld.domain.usecase.Clock
+import com.deanxworld.domain.usecase.DebugToolsUseCase
 import com.deanxworld.domain.usecase.ResetWorldUseCase
 import com.deanxworld.domain.usecase.WorldSession
 
@@ -21,4 +22,5 @@ class AppContainer(context: Context) {
     val catchUp = CatchUpUseCase(session)
     val advance = AdvanceUseCase(session)
     val resetWorld = ResetWorldUseCase(session)
+    val debugTools = DebugToolsUseCase(session)
 }

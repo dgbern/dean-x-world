@@ -10,7 +10,7 @@ data class WorldState(
     val rngSeed: Long,
     val rngState: Long,
     val currentEra: Int,
-    /** Read by Phase 2 need-based seeding. Not enforced in Phase 1. */
+    /** Hard cap for need-based seeding; seeding stops at 90% of it, upskilling takes over. */
     val populationCap: Int,
     val lastCatchUpRealMs: Long = 0,
     val lastCatchUpWorldMs: Long = 0,
@@ -27,6 +27,12 @@ data class Role(
     val createdAtWorldMs: Long = 0,
 )
 
+/** Creative Friction, method axis. */
+enum class MethodStyle { THEORETICAL, EXPERIMENTAL }
+
+/** Creative Friction, scale axis. */
+enum class ScaleStyle { MINIMALIST, MONUMENTAL }
+
 data class Citizen(
     val id: Long,
     val name: String,
@@ -36,7 +42,18 @@ data class Citizen(
     val focusBandwidth: Int,
     val bornAtWorldMs: Long,
     val isSeed: Boolean,
+    val methodStyle: MethodStyle = Styles.methodFor(id),
+    val scaleStyle: ScaleStyle = Styles.scaleFor(id),
+    /** Set for specialists born through Role-Synthesis; null for seeds. */
+    val parentCitizenAId: Long? = null,
+    val parentCitizenBId: Long? = null,
 )
+
+/** Deterministic default styles; the v1 -> v2 migration uses the same formula in SQL. */
+object Styles {
+    fun methodFor(id: Long) = if (id % 2 == 0L) MethodStyle.THEORETICAL else MethodStyle.EXPERIMENTAL
+    fun scaleFor(id: Long) = if ((id / 2) % 2 == 0L) ScaleStyle.MINIMALIST else ScaleStyle.MONUMENTAL
+}
 
 enum class TechStatus { LOCKED, AVAILABLE, RESEARCHING, UNLOCKED }
 
@@ -56,9 +73,15 @@ data class TechNode(
     val cost: Long,
     val disciplineRoleId: String,
     val prerequisites: List<String>,
+    /** Synthesized specialist that helps this tech (Phase 2). Not a hard requirement. */
+    val specialistRoleId: String? = null,
+    /** A second specialist whose absence can be the root cause of a failed prototype. */
+    val retrySpecialistRoleId: String? = null,
+    /** Hands-on techs roll for success when their work is done. */
+    val isPrototype: Boolean = false,
 )
 
-enum class ProjectKind { RESEARCH, ARCHIVE }
+enum class ProjectKind { RESEARCH, ARCHIVE, PROTOTYPE }
 enum class ProjectOrigin { AUTONOMOUS, USER_COMMAND }
 enum class ProjectStatus { ACTIVE, COMPLETED, CANCELLED }
 
@@ -77,6 +100,13 @@ data class Project(
     val maxAssignees: Int,
     val createdAtWorldMs: Long,
     val completedAtWorldMs: Long? = null,
+    /** Prototype attempt number, starting at 1. */
+    val attempt: Int = 1,
+    /** Extra success chance earned by earlier failures, in basis points. */
+    val retryBonusBp: Int = 0,
+    val lastRootCause: RootCause? = null,
+    /** Team's majority styles at completion, e.g. "Experimental, Monumental". */
+    val styleFlavor: String? = null,
 )
 
 /** One unit of a citizen's Attention Bandwidth spent on a project. */
@@ -89,7 +119,39 @@ data class Assignment(
 enum class SimEventType {
     WORLD_CREATED, TECH_UNLOCKED, PROJECT_STARTED, PROJECT_COMPLETED,
     CITIZEN_LEVEL_UP, ERA_ADVANCED, CATCH_UP,
+    NEED_RAISED, SPECIALIST_SEEDED, CITIZEN_UPSKILLED, PROTOTYPE_SUCCEEDED, PROTOTYPE_FAILED,
 }
+
+enum class NeedReason { SPECIALIST_ABSENT, PROTOTYPE_FAILURE, PARENT_OF, DEBUG }
+enum class NeedStatus { PENDING, SEEDED, UPSKILLED }
+
+/** A discipline the civilization has decided it needs. One row per role. */
+data class RoleNeed(
+    val roleId: String,
+    val reason: NeedReason,
+    val sourceProjectId: Long?,
+    val requestedAtWorldMs: Long,
+    val status: NeedStatus,
+)
+
+enum class RootCause { MISSING_SPECIALIST, SKILL_GAP, TECH_IMMATURITY, DESIGN_OVERREACH, CHANCE }
+
+/** Append-only log of prototype rolls. */
+data class PrototypeTrial(
+    val id: Long = 0,
+    val projectId: Long,
+    val techId: String,
+    val attempt: Int,
+    val worldTimeMs: Long,
+    val chanceBp: Int,
+    val roll: Int,
+    val succeeded: Boolean,
+    val rootCause: RootCause?,
+    val missingRoleId: String?,
+)
+
+/** Debug-only override for the next prototype roll. */
+enum class TrialOverride { FORCE_SUCCESS, FORCE_FAIL }
 
 data class SimEvent(
     val id: Long = 0,
@@ -107,4 +169,5 @@ data class WorldSnapshot(
     val techStates: List<TechState>,
     val projects: List<Project>,
     val assignments: List<Assignment>,
+    val needs: List<RoleNeed> = emptyList(),
 )

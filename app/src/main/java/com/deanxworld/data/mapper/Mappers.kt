@@ -3,6 +3,8 @@ package com.deanxworld.data.mapper
 import com.deanxworld.data.db.entity.AssignmentEntity
 import com.deanxworld.data.db.entity.CitizenEntity
 import com.deanxworld.data.db.entity.ProjectEntity
+import com.deanxworld.data.db.entity.PrototypeTrialEntity
+import com.deanxworld.data.db.entity.RoleNeedEntity
 import com.deanxworld.data.db.entity.RoleEntity
 import com.deanxworld.data.db.entity.SimEventEntity
 import com.deanxworld.data.db.entity.TechStateEntity
@@ -10,6 +12,8 @@ import com.deanxworld.data.db.entity.WorldStateEntity
 import com.deanxworld.domain.model.Assignment
 import com.deanxworld.domain.model.Citizen
 import com.deanxworld.domain.model.Project
+import com.deanxworld.domain.model.PrototypeTrial
+import com.deanxworld.domain.model.RoleNeed
 import com.deanxworld.domain.model.Role
 import com.deanxworld.domain.model.SimEvent
 import com.deanxworld.domain.model.TechState
@@ -27,19 +31,25 @@ fun WorldState.toEntity() = WorldStateEntity(
 fun RoleEntity.toDomain() = Role(id, name, tier, parentRoleAId, parentRoleBId, createdAtWorldMs)
 fun Role.toEntity() = RoleEntity(id, name, tier, parentRoleAId, parentRoleBId, createdAtWorldMs)
 
-fun CitizenEntity.toDomain() = Citizen(id, name, roleId, skillLevel, skillXp, focusBandwidth, bornAtWorldMs, isSeed)
-fun Citizen.toEntity() = CitizenEntity(id, name, roleId, skillLevel, skillXp, focusBandwidth, bornAtWorldMs, isSeed)
+fun CitizenEntity.toDomain() = Citizen(
+    id, name, roleId, skillLevel, skillXp, focusBandwidth, bornAtWorldMs, isSeed,
+    methodStyle, scaleStyle, parentCitizenAId, parentCitizenBId,
+)
+fun Citizen.toEntity() = CitizenEntity(
+    id, name, roleId, skillLevel, skillXp, focusBandwidth, bornAtWorldMs, isSeed,
+    methodStyle, scaleStyle, parentCitizenAId, parentCitizenBId,
+)
 
 fun TechStateEntity.toDomain() = TechState(techId, status, unlockedAtWorldMs)
 fun TechState.toEntity() = TechStateEntity(techId, status, unlockedAtWorldMs)
 
 fun ProjectEntity.toDomain() = Project(
     id, title, kind, origin, techId, requiredRoleId, status, priority, workRequired, workDone,
-    maxAssignees, createdAtWorldMs, completedAtWorldMs,
+    maxAssignees, createdAtWorldMs, completedAtWorldMs, attempt, retryBonusBp, lastRootCause, styleFlavor,
 )
 fun Project.toEntity() = ProjectEntity(
     id, title, kind, origin, techId, requiredRoleId, status, priority, workRequired, workDone,
-    maxAssignees, createdAtWorldMs, completedAtWorldMs,
+    maxAssignees, createdAtWorldMs, completedAtWorldMs, attempt, retryBonusBp, lastRootCause, styleFlavor,
 )
 
 fun AssignmentEntity.toDomain() = Assignment(citizenId, projectId, assignedAtWorldMs)
@@ -47,3 +57,11 @@ fun Assignment.toEntity() = AssignmentEntity(citizenId, projectId, assignedAtWor
 
 fun SimEventEntity.toDomain() = SimEvent(id, worldTimeMs, type, refId, message)
 fun SimEvent.toEntity() = SimEventEntity(0, worldTimeMs, type, refId, message)
+
+fun RoleNeedEntity.toDomain() = RoleNeed(roleId, reason, sourceProjectId, requestedAtWorldMs, status)
+fun RoleNeed.toEntity() = RoleNeedEntity(roleId, reason, sourceProjectId, requestedAtWorldMs, status)
+
+fun PrototypeTrialEntity.toDomain() =
+    PrototypeTrial(id, projectId, techId, attempt, worldTimeMs, chanceBp, roll, succeeded, rootCause, missingRoleId)
+fun PrototypeTrial.toEntity() =
+    PrototypeTrialEntity(0, projectId, techId, attempt, worldTimeMs, chanceBp, roll, succeeded, rootCause, missingRoleId)

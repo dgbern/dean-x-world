@@ -4,9 +4,14 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.deanxworld.domain.model.MethodStyle
+import com.deanxworld.domain.model.NeedReason
+import com.deanxworld.domain.model.NeedStatus
 import com.deanxworld.domain.model.ProjectKind
 import com.deanxworld.domain.model.ProjectOrigin
 import com.deanxworld.domain.model.ProjectStatus
+import com.deanxworld.domain.model.RootCause
+import com.deanxworld.domain.model.ScaleStyle
 import com.deanxworld.domain.model.SimEventType
 import com.deanxworld.domain.model.TechStatus
 
@@ -49,6 +54,11 @@ data class CitizenEntity(
     val focusBandwidth: Int,
     val bornAtWorldMs: Long,
     val isSeed: Boolean,
+    // v2
+    val methodStyle: MethodStyle,
+    val scaleStyle: ScaleStyle,
+    val parentCitizenAId: Long?,
+    val parentCitizenBId: Long?,
 )
 
 @Entity(tableName = "tech_state")
@@ -73,6 +83,11 @@ data class ProjectEntity(
     val maxAssignees: Int,
     val createdAtWorldMs: Long,
     val completedAtWorldMs: Long?,
+    // v2
+    val attempt: Int,
+    val retryBonusBp: Int,
+    val lastRootCause: RootCause?,
+    val styleFlavor: String?,
 )
 
 @Entity(
@@ -97,4 +112,27 @@ data class SimEventEntity(
     val type: SimEventType,
     val refId: String?,
     val message: String,
+)
+
+@Entity(tableName = "role_need")
+data class RoleNeedEntity(
+    @PrimaryKey val roleId: String,
+    val reason: NeedReason,
+    val sourceProjectId: Long?,
+    val requestedAtWorldMs: Long,
+    val status: NeedStatus,
+)
+
+@Entity(tableName = "prototype_trial", indices = [Index("projectId")])
+data class PrototypeTrialEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val techId: String,
+    val attempt: Int,
+    val worldTimeMs: Long,
+    val chanceBp: Int,
+    val roll: Int,
+    val succeeded: Boolean,
+    val rootCause: RootCause?,
+    val missingRoleId: String?,
 )

@@ -24,11 +24,11 @@ internal class AttentionAllocator {
             var slots = p.base.maxAssignees - p.assignees.size
             if (slots <= 0 || pool.isEmpty()) continue
             val chosen = ArrayList<MCitizen>(slots)
-            // Matching discipline first, then helpers, both in pool order.
+            // Matching discipline (or the tech's specialist) first, then helpers, both in pool order.
             for (pass in 0..1) {
                 for (c in pool) {
                     if (slots == 0) break
-                    val matches = c.roleId == p.base.requiredRoleId
+                    val matches = isSpecialistFor(c, p)
                     if ((pass == 0) != matches) continue
                     if (p.assignees.containsKey(c.id)) continue
                     chosen.add(c); slots--

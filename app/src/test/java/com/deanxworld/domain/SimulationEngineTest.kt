@@ -53,6 +53,27 @@ class SimulationEngineTest {
         assertEquals(whole, s)
     }
 
+    @Test fun `split advances stay identical with seeding, upskilling and prototypes`() {
+        // Cap 260 makes the run cross the 90% line, so both seeding and upskilling happen.
+        val start = genesis().withCap(260)
+        val target = 25 * 365 * DAY_MS + 777
+        val whole = engine.advance(start, target)
+        var s = start
+        var t = 0L
+        val trials = ArrayList<com.deanxworld.domain.model.PrototypeTrial>()
+        while (t < target) {
+            t = minOf(target, t + 211 * DAY_MS + 13_579)
+            val r = engine.advance(s, t)
+            trials += r.trials
+            s = r.snapshot
+        }
+        assertEquals(whole.snapshot, s)
+        assertEquals(whole.trials, trials)
+        assertTrue("prototypes rolled", whole.trials.isNotEmpty())
+        assertTrue("specialists seeded", whole.snapshot.citizens.any { !it.isSeed })
+        assertTrue(whole.snapshot.citizens.size <= 260)
+    }
+
     @Test fun `attention bandwidth is never exceeded and nobody idles`() {
         var s = genesis()
         repeat(40) { i ->
@@ -66,7 +87,7 @@ class SimulationEngineTest {
         val perCitizen = s.assignments.groupBy { it.citizenId }
         for (c in s.citizens) {
             val list = perCitizen[c.id].orEmpty()
-            val research = list.count { projects.getValue(it.projectId).kind == ProjectKind.RESEARCH }
+            val research = list.count { projects.getValue(it.projectId).kind != ProjectKind.ARCHIVE }
             val archive = list.count { projects.getValue(it.projectId).kind == ProjectKind.ARCHIVE }
             assertTrue("citizen ${c.id} over bandwidth", research <= c.focusBandwidth)
             assertTrue("citizen ${c.id} idle", list.isNotEmpty())
@@ -77,7 +98,7 @@ class SimulationEngineTest {
             assertEquals(ProjectStatus.ACTIVE, p.status)
             assertTrue(list.size <= p.maxAssignees)
         }
-        val active = s.projects.count { it.status == ProjectStatus.ACTIVE && it.kind == ProjectKind.RESEARCH }
+        val active = s.projects.count { it.status == ProjectStatus.ACTIVE && it.kind != ProjectKind.ARCHIVE }
         assertTrue(active <= config.maxConcurrentResearch)
     }
 

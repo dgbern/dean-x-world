@@ -1,19 +1,33 @@
 package com.deanxworld.domain.engine
 
 import com.deanxworld.domain.catalog.TechCatalog
+import com.deanxworld.domain.model.ProjectKind
 import com.deanxworld.domain.model.ProjectStatus
 import com.deanxworld.domain.model.SimEventType
 import com.deanxworld.domain.model.TechStatus
 
+/** A citizen works at full rate on their own discipline or as the tech's specialist; others help at half. */
+internal fun isSpecialistFor(c: MCitizen, p: MProject): Boolean =
+    c.roleId == p.base.requiredRoleId ||
+        (p.base.techId != null && c.roleId == TechCatalog.byId[p.base.techId]?.specialistRoleId)
+
 /** Work rates, time-to-next-event, work application, completions and level-ups. Integer math only. */
 internal class ProgressResolver(private val config: EngineConfig) {
 
+    private val trials = TrialResolver(config)
+
     fun rate(c: MCitizen, p: MProject): Long {
         val r = config.baseRate + config.ratePerLevel * (c.level - 1)
-        return if (c.roleId == p.base.requiredRoleId) r else r / config.helperDivisor
+        return if (isSpecialistFor(c, p)) r else r / config.helperDivisor
     }
 
-    fun projectRate(s: SimState, p: MProject): Long = p.assignees.keys.sumOf { rate(s.citizen(it), p) }
+    /** Creative Friction adjusts the whole team's rate by -10%..+10%; the archive is unaffected. */
+    fun projectRate(s: SimState, p: MProject): Long {
+        val raw = p.assignees.keys.sumOf { rate(s.citizen(it), p) }
+        if (p.base.kind == ProjectKind.ARCHIVE || raw == 0L) return raw
+        val pct = StyleRules.ratePct(StyleMix.of(s.team(p)))
+        return maxOf(1L, raw * (100 + pct) / 100)
+    }
 
     /** Whole days until the first research project completes, or null if nothing is progressing. */
     fun daysToNextCompletion(s: SimState): Long? {
@@ -41,6 +55,8 @@ internal class ProgressResolver(private val config: EngineConfig) {
         var unlockedAny = false
         for (p in s.activeResearch()) {
             if (p.workDone < p.base.workRequired) continue
+            if (p.base.kind == ProjectKind.PROTOTYPE && !trials.roll(s, p)) continue
+            p.styleFlavor = StyleMix.of(s.team(p)).flavor()
             p.workDone = p.base.workRequired
             p.status = ProjectStatus.COMPLETED
             p.completedAt = s.worldTimeMs

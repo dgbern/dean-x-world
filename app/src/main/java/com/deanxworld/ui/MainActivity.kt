@@ -40,6 +40,9 @@ class MainActivity : ComponentActivity() {
                         onAdvanceDays = viewModel::advanceDays,
                         onPretendAway = viewModel::pretendAway,
                         onReset = viewModel::reset,
+                        onSetCap = viewModel::setPopulationCap,
+                        onRaiseNeed = viewModel::raiseNeed,
+                        onNextTrial = viewModel::setNextTrial,
                         modifier = Modifier.padding(padding),
                     )
                 }

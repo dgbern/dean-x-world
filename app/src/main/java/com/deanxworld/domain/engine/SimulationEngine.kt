@@ -1,14 +1,16 @@
 package com.deanxworld.domain.engine
 
+import com.deanxworld.domain.model.PrototypeTrial
 import com.deanxworld.domain.model.SimEvent
 import com.deanxworld.domain.model.SimEventType
+import com.deanxworld.domain.model.TrialOverride
 import com.deanxworld.domain.model.WorldSnapshot
 
 /**
  * Pure, deterministic, event-driven simulation.
  *
  * Instead of ticking every day, it jumps straight to the next interesting day: a project
- * completing, a level-up review boundary, or the target. Work rates are constant between
+ * completing (or a prototype rolling), a review boundary (level-ups, then Role-Synthesis), or the target. Work rates are constant between
  * those points, and all math is integer, so advance(a + b) == advance(a) then advance(b).
  */
 class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
@@ -18,14 +20,19 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
         val events: List<SimEvent>,
         val daysSimulated: Long,
         val steps: Int,
+        val trials: List<PrototypeTrial> = emptyList(),
+        /** True when a debug [TrialOverride] was spent on a roll. */
+        val overrideUsed: Boolean = false,
     )
 
     private val planner = RndPlanner(config)
     private val allocator = AttentionAllocator()
     private val resolver = ProgressResolver(config)
+    private val synthesis = SynthesisPlanner(config)
 
-    fun advance(snapshot: WorldSnapshot, targetWorldMs: Long): AdvanceResult {
+    fun advance(snapshot: WorldSnapshot, targetWorldMs: Long, trialOverride: TrialOverride? = null): AdvanceResult {
         val s = SimState(snapshot)
+        s.trialOverride = trialOverride
         val target = maxOf(targetWorldMs, s.worldTimeMs)
         val startDay = TimeScale.worldDay(s.worldTimeMs)
         val endDay = TimeScale.worldDay(target)
@@ -45,7 +52,10 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
             day = next
             s.worldTimeMs = day * TimeScale.DAY_MS
             resolver.resolveCompletions(s)
-            if (day % review == 0L) resolver.applyLevelUps(s)
+            if (day % review == 0L) {
+                resolver.applyLevelUps(s)
+                synthesis.review(s)
+            }
             steps++
         }
 
@@ -53,7 +63,9 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
         if (s.levelUps > 0) {
             s.log(SimEventType.CITIZEN_LEVEL_UP, null, "${s.levelUps} skill level-ups across the population")
         }
-        return AdvanceResult(s.toSnapshot(target), s.events.toList(), endDay - startDay, steps)
+        return AdvanceResult(
+            s.toSnapshot(target), s.events.toList(), endDay - startDay, steps, s.trials.toList(), s.overrideUsed,
+        )
     }
 
     /** Advance by a real-time delta at the world's time scale. */
