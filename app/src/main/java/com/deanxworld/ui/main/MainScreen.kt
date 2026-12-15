@@ -1,0 +1,268 @@
+package com.deanxworld.ui.main
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import com.deanxworld.domain.catalog.TechCatalog
+import com.deanxworld.domain.engine.TimeScale
+import com.deanxworld.domain.model.CommandStatus
+import com.deanxworld.domain.model.ProphetCommand
+import com.deanxworld.domain.usecase.DigestUseCase
+import com.deanxworld.ui.chronicle.ChronicleTab
+import com.deanxworld.ui.civic.CivicTab
+import com.deanxworld.ui.projects.ProjectsTab
+import com.deanxworld.ui.tech.TechTreeTab
+import com.deanxworld.ui.world.WorldTab
+
+enum class Tab(val label: String, val icon: ImageVector) {
+    WORLD("World", Icons.Filled.Place),
+    CIVIC("Civic", Icons.Filled.Person),
+    PROJECTS("Projects", Icons.Filled.Build),
+    TECH("Tech Tree", Icons.Filled.Star),
+    CHRONICLE("Chronicle", Icons.AutoMirrored.Filled.List),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainScreen(
+    state: MainUiState,
+    onIssue: (String) -> Unit,
+    onDismissReply: () -> Unit,
+    onOpenDigest: () -> Unit,
+    onDismissDigest: () -> Unit,
+    debugContent: @Composable (Modifier) -> Unit,
+) {
+    var tab by rememberSaveable { mutableStateOf(Tab.WORLD) }
+    var showDebug by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showDebug) { showDebug = false }
+    val snapshot = state.snapshot
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(if (showDebug) "Developer" else tab.label, fontWeight = FontWeight.SemiBold)
+                        if (snapshot != null) {
+                            Text(
+                                "${TimeScale.formatWorld(snapshot.world.worldTimeMs)} · ${TechCatalog.eraName(snapshot.world.currentEra)} · ${snapshot.citizens.size} people",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    if (showDebug) IconButton(onClick = { showDebug = false }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                    }
+                },
+                actions = {
+                    if (!showDebug) IconButton(onClick = onOpenDigest) { Icon(Icons.Filled.Info, "Prophet's digest") }
+                    IconButton(onClick = { showDebug = !showDebug }) { Icon(Icons.Filled.Settings, "Developer tools") }
+                },
+            )
+        },
+        bottomBar = {
+            if (!showDebug) NavigationBar {
+                Tab.entries.forEach { t ->
+                    NavigationBarItem(
+                        selected = tab == t,
+                        onClick = { tab = t },
+                        icon = { Icon(t.icon, null) },
+                        label = { Text(t.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        if (showDebug) {
+            debugContent(Modifier.padding(padding))
+            return@Scaffold
+        }
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (snapshot == null) {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                } else {
+                    when (tab) {
+                        Tab.WORLD -> WorldTab(snapshot, isSystemInDarkTheme())
+                        Tab.CIVIC -> CivicTab(snapshot)
+                        Tab.PROJECTS -> ProjectsTab(snapshot, state.commands)
+                        Tab.TECH -> TechTreeTab(snapshot)
+                        Tab.CHRONICLE -> ChronicleTab(state.events)
+                    }
+                }
+                state.digest?.let { DigestCard(it, onDismissDigest, Modifier.align(Alignment.TopCenter).padding(12.dp)) }
+            }
+            state.lastReply?.let { ProphetReply(it, onDismissReply) }
+            CommandBar(state.sending, onIssue)
+        }
+    }
+}
+
+@Composable
+private fun DigestCard(digest: DigestUseCase.Digest, onDismiss: () -> Unit, modifier: Modifier) {
+    val d = digest.summary
+    Card(
+        modifier.fillMaxWidth().heightIn(max = 520.dp),
+        elevation = CardDefaults.cardElevation(6.dp),
+    ) {
+        Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+            Text("The Prophet's Executive Digest", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "${TimeScale.formatWorld(d.fromWorldMs)} → ${TimeScale.formatWorld(d.toWorldMs)}",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.size(10.dp))
+            Text(digest.speech, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.size(12.dp))
+            Fact("Time away", TimeScale.formatWorldSpan(d.elapsedWorldMs))
+            Fact("Era", d.eraName + if (d.erasEntered.isNotEmpty()) " (new)" else "")
+            Fact("Discoveries", d.techsUnlocked.size.toString())
+            Fact("Skill level-ups", d.levelUps.toString())
+            if (d.seeded.isNotEmpty() || d.upskilled.isNotEmpty()) {
+                Heading("New specialists")
+                (d.seeded + d.upskilled).takeLast(6).forEach { Bullet(it) }
+            }
+            if (d.prototypeSuccesses.isNotEmpty() || d.prototypeFailures.isNotEmpty()) {
+                Heading("Prototypes · ${d.prototypeSuccesses.size} succeeded, ${d.prototypeFailures.size} failed")
+                (d.prototypeSuccesses.map { "✓ $it" } + d.prototypeFailures.map { "✗ $it" }).take(6).forEach { Bullet(it) }
+            }
+            if (d.activeCommands.isNotEmpty() || d.completedCommands.isNotEmpty()) {
+                Heading("Your decrees")
+                d.completedCommands.forEach { Bullet("✓ \"${it.text}\" fulfilled") }
+                d.activeCommands.forEach { Bullet("\"${it.command.text}\" · ${it.progressPct}% · ${it.note}") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Continue") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Spacer(Modifier.size(10.dp))
+    Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun Fact(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun Bullet(text: String) {
+    Text("• $text", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 1.dp))
+}
+
+@Composable
+private fun ProphetReply(command: ProphetCommand, onDismiss: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (command.status == CommandStatus.REJECTED) "The Prophet is unsure" else "The Prophet",
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                )
+                Text(command.prophetReply, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onDismiss) { Text("OK") }
+        }
+    }
+}
+
+@Composable
+private fun CommandBar(sending: Boolean, onIssue: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    fun send() {
+        if (text.isNotBlank()) {
+            onIssue(text)
+            text = ""
+        }
+    }
+    HorizontalDivider()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            modifier = Modifier.weight(1f),
+            placeholder = { Text("Decree… \"Research steam power\"") },
+            singleLine = true,
+            shape = RoundedCornerShape(24.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+        )
+        Spacer(Modifier.width(6.dp))
+        if (sending) {
+            CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
+        } else {
+            IconButton(onClick = { send() }, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, "Send decree") }
+        }
+    }
+}

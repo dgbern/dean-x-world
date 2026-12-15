@@ -1,5 +1,9 @@
 package com.deanxworld.domain
 
+import com.deanxworld.domain.model.CommandStatus
+import com.deanxworld.domain.model.ProphetCommand
+import com.deanxworld.domain.repository.CommandRepository
+
 import com.deanxworld.domain.model.NeedReason
 import com.deanxworld.domain.model.NeedStatus
 import com.deanxworld.domain.model.PrototypeTrial
@@ -36,6 +40,7 @@ class InMemoryWorldRepository : WorldRepository {
         saveSnapshot(snapshot, newEvents, emptyList())
     }
     override fun observeRecentEvents(limit: Int): Flow<List<SimEvent>> = events.map { it.takeLast(limit).reversed() }
+    override suspend fun eventsSince(worldMs: Long): List<SimEvent> = events.value.filter { it.worldTimeMs > worldMs }
     override fun observeRecentTrials(limit: Int): Flow<List<PrototypeTrial>> = trials.map { it.takeLast(limit).reversed() }
 }
 
@@ -49,3 +54,21 @@ fun WorldSnapshot.withNeeds(vararg roleIds: String): WorldSnapshot = copy(
 fun WorldSnapshot.withCap(cap: Int) = copy(world = world.copy(populationCap = cap))
 
 fun WorldSnapshot.withLevel(level: Int) = copy(citizens = citizens.map { it.copy(skillLevel = level) })
+
+class InMemoryCommandRepository : CommandRepository {
+    val all = MutableStateFlow<List<ProphetCommand>>(emptyList())
+    private var nextId = 1L
+    override suspend fun active() = all.value.filter { it.status == CommandStatus.ACTIVE }
+    override suspend fun completedSince(worldMs: Long) =
+        all.value.filter { it.status == CommandStatus.COMPLETED && (it.completedAtWorldMs ?: 0) > worldMs }
+    override suspend fun insert(command: ProphetCommand): Long {
+        val id = nextId++
+        all.value = all.value + command.copy(id = id)
+        return id
+    }
+    override suspend fun update(command: ProphetCommand) {
+        all.value = all.value.map { if (it.id == command.id) command else it }
+    }
+    override suspend fun deleteAll() { all.value = emptyList() }
+    override fun observeRecent(limit: Int): Flow<List<ProphetCommand>> = all.map { it.takeLast(limit).reversed() }
+}

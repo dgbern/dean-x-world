@@ -7,7 +7,8 @@ class AdvanceUseCase(private val session: WorldSession) {
     suspend operator fun invoke(worldMs: Long): WorldSnapshot = session.locked {
         val loaded = session.loadOrCreate()
         val result = session.advance(loaded, loaded.world.worldTimeMs + worldMs.coerceAtLeast(0))
-        session.repository.saveSnapshot(result.snapshot, result.events, result.trials)
-        result.snapshot
+        val (snapshot, decreeEvents) = session.settleCommands(result.snapshot)
+        session.repository.saveSnapshot(snapshot, result.events + decreeEvents, result.trials)
+        snapshot
     }
 }

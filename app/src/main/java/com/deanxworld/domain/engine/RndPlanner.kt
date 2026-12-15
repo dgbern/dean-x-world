@@ -6,37 +6,78 @@ import com.deanxworld.domain.model.ProjectKind
 import com.deanxworld.domain.model.ProjectOrigin
 import com.deanxworld.domain.model.ProjectStatus
 import com.deanxworld.domain.model.SimEventType
+import com.deanxworld.domain.model.TechNode
 import com.deanxworld.domain.model.TechStatus
 
 /**
  * Autonomous R&D: when research slots are free, open a project for an AVAILABLE tech.
+ * Phase 3: decreed techs and their prerequisites are opened first, at command priority.
  * Lowest era first; ties broken by the seeded RNG. Idempotent when nothing changed.
  */
 internal class RndPlanner(private val config: EngineConfig) {
     fun plan(s: SimState) {
         s.archive()
-        var running = s.activeResearch().size
+        planDecrees(s)
+        // Decreed projects don't use up the autonomous research slots.
+        var running = s.activeResearch().count { it.base.origin == ProjectOrigin.AUTONOMOUS }
         while (running < config.maxConcurrentResearch) {
             val available = TechCatalog.nodes.filter { s.tech.getValue(it.id).status == TechStatus.AVAILABLE }
             if (available.isEmpty()) break
             val minEra = available.minOf { it.era }
             val pool = available.filter { it.era == minEra }
             val node = pool[s.rng.nextInt(pool.size)]
-            s.tech.getValue(node.id).status = TechStatus.RESEARCHING
-            s.projects.add(
-                MProject(
-                    Project(
-                        id = s.nextProjectId++,
-                        title = if (node.isPrototype) "Prototype: ${node.name}" else "Research: ${node.name}",
-                        kind = if (node.isPrototype) ProjectKind.PROTOTYPE else ProjectKind.RESEARCH,
-                        origin = ProjectOrigin.AUTONOMOUS, techId = node.id, requiredRoleId = node.disciplineRoleId,
-                        status = ProjectStatus.ACTIVE, priority = 0, workRequired = node.cost, workDone = 0,
-                        maxAssignees = config.maxAssigneesPerProject, createdAtWorldMs = s.worldTimeMs,
-                    ),
-                ),
-            )
-            s.log(SimEventType.PROJECT_STARTED, node.id, "Began researching ${node.name}")
+            open(s, node, ProjectOrigin.AUTONOMOUS, priority = 0)
             running++
         }
+    }
+
+    /**
+     * Phase 3: for every decreed tech, its open prerequisites (and itself, once available) are
+     * researched at command priority. No randomness: era, then catalog order.
+     */
+    private fun planDecrees(s: SimState) {
+        if (s.focusTechIds.isEmpty()) return
+        val wanted = LinkedHashSet<String>()
+        for (id in s.focusTechIds.sorted()) collectOpen(s, id, wanted)
+        for (node in TechCatalog.nodes) {
+            if (node.id !in wanted) continue
+            when (s.tech.getValue(node.id).status) {
+                TechStatus.AVAILABLE -> open(s, node, ProjectOrigin.USER_COMMAND, DECREE_PRIORITY)
+                TechStatus.RESEARCHING -> s.activeResearch()
+                    .firstOrNull { it.base.techId == node.id }
+                    ?.let { if (it.priority < DECREE_PRIORITY) it.priority = DECREE_PRIORITY }
+                else -> Unit
+            }
+        }
+    }
+
+    /** The tech and every prerequisite of it that is not yet unlocked. */
+    private fun collectOpen(s: SimState, techId: String, out: MutableSet<String>) {
+        val node = TechCatalog.byId[techId] ?: return
+        if (s.tech.getValue(techId).status == TechStatus.UNLOCKED || !out.add(techId)) return
+        for (p in node.prerequisites) collectOpen(s, p, out)
+    }
+
+    private fun open(s: SimState, node: TechNode, origin: ProjectOrigin, priority: Int) {
+        s.tech.getValue(node.id).status = TechStatus.RESEARCHING
+        s.projects.add(
+            MProject(
+                Project(
+                    id = s.nextProjectId++,
+                    title = if (node.isPrototype) "Prototype: ${node.name}" else "Research: ${node.name}",
+                    kind = if (node.isPrototype) ProjectKind.PROTOTYPE else ProjectKind.RESEARCH,
+                    origin = origin, techId = node.id, requiredRoleId = node.disciplineRoleId,
+                    status = ProjectStatus.ACTIVE, priority = priority, workRequired = node.cost, workDone = 0,
+                    maxAssignees = if (origin == ProjectOrigin.USER_COMMAND) config.decreeMaxAssignees else config.maxAssigneesPerProject,
+                    createdAtWorldMs = s.worldTimeMs,
+                ),
+            ),
+        )
+        val why = if (origin == ProjectOrigin.USER_COMMAND) " by decree" else ""
+        s.log(SimEventType.PROJECT_STARTED, node.id, "Began researching ${node.name}$why")
+    }
+
+    companion object {
+        const val DECREE_PRIORITY = 100
     }
 }

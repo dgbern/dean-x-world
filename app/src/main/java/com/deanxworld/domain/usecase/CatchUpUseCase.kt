@@ -46,8 +46,9 @@ class CatchUpUseCase(private val session: WorldSession) {
                 lastCatchUpDurationMs = computeMs,
             )
         }
-        val snapshot = result.snapshot.copy(world = world)
-        val events = if (liveTick) result.events else result.events + SimEvent(
+        val (settled, decreeEvents) = session.settleCommands(result.snapshot.copy(world = world))
+        val snapshot = settled
+        val events = if (liveTick) result.events + decreeEvents else result.events + decreeEvents + SimEvent(
             worldTimeMs = world.worldTimeMs,
             type = SimEventType.CATCH_UP,
             refId = null,

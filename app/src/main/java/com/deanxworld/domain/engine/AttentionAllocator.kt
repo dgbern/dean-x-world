@@ -19,7 +19,7 @@ internal class AttentionAllocator {
             .toMutableList()
 
         val projects = s.activeResearch()
-            .sortedWith(compareByDescending<MProject> { it.base.priority }.thenBy { it.id })
+            .sortedWith(compareByDescending<MProject> { it.priority }.thenBy { it.id })
         for (p in projects) {
             var slots = p.base.maxAssignees - p.assignees.size
             if (slots <= 0 || pool.isEmpty()) continue
@@ -41,9 +41,38 @@ internal class AttentionAllocator {
             }
         }
 
+        draftForDecrees(s, projects)
+
         for (c in pool) {
             archive.assignees[c.id] = previousArchive[c.id] ?: s.worldTimeMs
             c.onArchive = true
+        }
+    }
+
+    /**
+     * Phase 3: a decreed (priority > 0) project with open slots pulls matching specialists
+     * off autonomous (priority 0) work. Highest level first, then id, so it stays deterministic.
+     */
+    private fun draftForDecrees(s: SimState, projects: List<MProject>) {
+        val byId = projects.associateBy { it.id }
+        for (p in projects) {
+            if (p.priority <= 0) break
+            var slots = p.base.maxAssignees - p.assignees.size
+            if (slots <= 0) continue
+            val candidates = s.citizens
+                .filter { c ->
+                    isSpecialistFor(c, p) && !p.assignees.containsKey(c.id) && c.research.isNotEmpty() &&
+                        c.research.all { (byId[it]?.priority ?: 1) == 0 }
+                }
+                .sortedWith(compareByDescending<MCitizen> { it.level }.thenBy { it.id })
+            for (c in candidates) {
+                if (slots == 0) break
+                for (old in c.research.toList()) byId[old]?.assignees?.remove(c.id)
+                c.research.clear()
+                p.assignees[c.id] = s.worldTimeMs
+                c.research.add(p.id)
+                slots--
+            }
         }
     }
 }

@@ -4,6 +4,8 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.deanxworld.domain.model.CommandIntent
+import com.deanxworld.domain.model.CommandStatus
 import com.deanxworld.domain.model.MethodStyle
 import com.deanxworld.domain.model.NeedReason
 import com.deanxworld.domain.model.NeedStatus
@@ -28,6 +30,8 @@ data class WorldStateEntity(
     val lastCatchUpRealMs: Long,
     val lastCatchUpWorldMs: Long,
     val lastCatchUpDurationMs: Long,
+    // v3
+    val lastDigestWorldMs: Long,
 )
 
 @Entity(tableName = "role")
@@ -135,4 +139,19 @@ data class PrototypeTrialEntity(
     val succeeded: Boolean,
     val rootCause: RootCause?,
     val missingRoleId: String?,
+)
+
+@Entity(tableName = "prophet_command", indices = [Index("status")])
+data class ProphetCommandEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val text: String,
+    val intent: CommandIntent,
+    val subject: String,
+    val targetTechId: String?,
+    val projectId: Long?,
+    val status: CommandStatus,
+    val prophetReply: String,
+    val artifact: String?,
+    val createdAtWorldMs: Long,
+    val completedAtWorldMs: Long?,
 )

@@ -1,0 +1,82 @@
+package com.deanxworld.domain.usecase
+
+import com.deanxworld.domain.engine.DecreePlanner
+import com.deanxworld.domain.model.CommandIntent
+import com.deanxworld.domain.model.CommandStatus
+import com.deanxworld.domain.model.ProjectKind
+import com.deanxworld.domain.model.ProphetCommand
+import com.deanxworld.domain.model.SimEvent
+import com.deanxworld.domain.model.SimEventType
+import com.deanxworld.domain.model.TechStatus
+import com.deanxworld.domain.model.WorldSnapshot
+import com.deanxworld.domain.prophet.Decree
+
+/**
+ * Command Input: the user's decree goes to the Prophet, who parses it (locally in Phase 3) and
+ * turns it into USER_COMMAND work. The world is re-planned at the current instant so citizens
+ * are reassigned straight away.
+ */
+class IssueCommandUseCase(private val session: WorldSession) {
+
+    data class Result(val command: ProphetCommand, val snapshot: WorldSnapshot)
+
+    suspend operator fun invoke(text: String): Result = session.locked {
+        val loaded = session.loadOrCreate()
+        val now = loaded.world.worldTimeMs
+        val decree = session.prophet.interpret(text, session.context(loaded))
+
+        var snapshot = loaded
+        var projectId: Long? = null
+        var status = CommandStatus.ACTIVE
+        var reply = decree.reply
+        val (intent, subject, techId) = when (decree) {
+            is Decree.Research -> Triple(CommandIntent.RESEARCH, decree.techName, decree.techId)
+            is Decree.Build -> Triple(CommandIntent.BUILD, decree.structure, null)
+            is Decree.Create -> Triple(CommandIntent.CREATE, "${decree.form} about ${decree.topic}", null)
+            is Decree.Unknown -> Triple(CommandIntent.UNKNOWN, text.trim(), null)
+        }
+
+        when (decree) {
+            is Decree.Research -> {
+                val state = snapshot.techStates.firstOrNull { it.techId == decree.techId }?.status
+                if (state == TechStatus.UNLOCKED) {
+                    status = CommandStatus.COMPLETED
+                    reply = "${decree.techName} is already known to the people, Creator."
+                } else {
+                    snapshot = snapshot.copy(focusTechIds = snapshot.focusTechIds + decree.techId)
+                }
+            }
+            is Decree.Build -> {
+                val (s, p) = DecreePlanner.addProject(snapshot, ProjectKind.CONSTRUCTION, "Build: ${decree.structure}")
+                snapshot = s
+                projectId = p.id
+            }
+            is Decree.Create -> {
+                val (s, p) = DecreePlanner.addProject(snapshot, ProjectKind.CREATIVE, "Create: a $subject")
+                snapshot = s
+                projectId = p.id
+            }
+            is Decree.Unknown -> status = CommandStatus.REJECTED
+        }
+
+        // Re-plan at this instant: opens decreed research and drafts citizens to decreed work.
+        val result = session.advance(snapshot, now)
+        snapshot = result.snapshot
+        if (projectId == null && techId != null) {
+            projectId = snapshot.projects.firstOrNull { it.techId == techId && it.status.name == "ACTIVE" }?.id
+        }
+
+        val command = ProphetCommand(
+            text = text.trim(), intent = intent, subject = subject, targetTechId = techId, projectId = projectId,
+            status = status, prophetReply = reply, createdAtWorldMs = now,
+            completedAtWorldMs = if (status == CommandStatus.COMPLETED) now else null,
+        )
+        val id = session.commands.insert(command)
+        val events = result.events + SimEvent(
+            worldTimeMs = now, type = SimEventType.COMMAND_ISSUED, refId = id.toString(),
+            message = "Decree: \"${command.text}\" — ${reply}",
+        )
+        session.repository.saveSnapshot(snapshot, events, result.trials)
+        Result(command.copy(id = id), snapshot)
+    }
+}

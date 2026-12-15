@@ -3,10 +3,12 @@ package com.deanxworld.data.db.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
 import androidx.room.Upsert
 import com.deanxworld.data.db.entity.AssignmentEntity
 import com.deanxworld.data.db.entity.CitizenEntity
 import com.deanxworld.data.db.entity.ProjectEntity
+import com.deanxworld.data.db.entity.ProphetCommandEntity
 import com.deanxworld.data.db.entity.PrototypeTrialEntity
 import com.deanxworld.data.db.entity.RoleNeedEntity
 import com.deanxworld.data.db.entity.RoleEntity
@@ -63,6 +65,10 @@ interface SimEventDao {
     @Query("SELECT * FROM sim_event ORDER BY id DESC LIMIT :limit") fun observeRecent(limit: Int): Flow<List<SimEventEntity>>
     @Query("SELECT * FROM sim_event WHERE worldTimeMs > :sinceWorldMs ORDER BY id") suspend fun since(sinceWorldMs: Long): List<SimEventEntity>
     @Query("DELETE FROM sim_event") suspend fun deleteAll()
+    /** Keeps only the newest [keep] events. */
+    @Query("DELETE FROM sim_event WHERE id <= (SELECT id FROM sim_event ORDER BY id DESC LIMIT 1 OFFSET :keep)")
+    suspend fun pruneTo(keep: Int)
+    @Query("SELECT COUNT(*) FROM sim_event") suspend fun count(): Int
 }
 
 @Dao
@@ -77,4 +83,17 @@ interface PrototypeTrialDao {
     @Insert suspend fun insertAll(items: List<PrototypeTrialEntity>)
     @Query("SELECT * FROM prototype_trial ORDER BY id DESC LIMIT :limit") fun observeRecent(limit: Int): Flow<List<PrototypeTrialEntity>>
     @Query("DELETE FROM prototype_trial") suspend fun deleteAll()
+    @Query("DELETE FROM prototype_trial WHERE id <= (SELECT id FROM prototype_trial ORDER BY id DESC LIMIT 1 OFFSET :keep)")
+    suspend fun pruneTo(keep: Int)
+}
+
+@Dao
+interface ProphetCommandDao {
+    @Query("SELECT * FROM prophet_command WHERE status = 'ACTIVE' ORDER BY id") suspend fun active(): List<ProphetCommandEntity>
+    @Query("SELECT * FROM prophet_command WHERE status = 'COMPLETED' AND completedAtWorldMs > :worldMs ORDER BY id")
+    suspend fun completedSince(worldMs: Long): List<ProphetCommandEntity>
+    @Insert suspend fun insert(item: ProphetCommandEntity): Long
+    @Update suspend fun update(item: ProphetCommandEntity)
+    @Query("SELECT * FROM prophet_command ORDER BY id DESC LIMIT :limit") fun observeRecent(limit: Int): Flow<List<ProphetCommandEntity>>
+    @Query("DELETE FROM prophet_command") suspend fun deleteAll()
 }

@@ -83,7 +83,8 @@ data class DebugUiState(
 
 class DebugViewModel(private val container: AppContainer) : ViewModel() {
 
-    private val snapshotState = MutableStateFlow<WorldSnapshot?>(null)
+    /** Phase 3: shares the app-wide world; the main screen runs the live loop. */
+    private val snapshotState = container.world
     private val busy = MutableStateFlow(false)
     private val nextTrial = MutableStateFlow(container.debugTools.nextTrial())
     private val config = EngineConfig()
@@ -94,17 +95,6 @@ class DebugViewModel(private val container: AppContainer) : ViewModel() {
         container.worldRepository.observeRecentTrials(TRIAL_LIMIT), nextTrial,
     ) { snap, isBusy, events, trials, override -> buildState(snap, isBusy, events, trials, override) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DebugUiState())
-
-    /** Called while the screen is STARTED: offline catch-up once, then a live tick every few seconds. */
-    suspend fun runLiveLoop() {
-        snapshotState.value = withContext(Dispatchers.Default) { container.catchUp().snapshot }
-        nextTrial.value = container.debugTools.nextTrial()
-        while (coroutineContext.isActive) {
-            delay(LIVE_TICK_MS)
-            snapshotState.value = withContext(Dispatchers.Default) { container.catchUp(liveTick = true).snapshot }
-            nextTrial.value = container.debugTools.nextTrial()
-        }
-    }
 
     fun advanceDays(days: Long) = launchBusy { container.advance(days * TimeScale.DAY_MS) }
 

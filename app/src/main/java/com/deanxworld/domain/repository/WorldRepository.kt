@@ -17,5 +17,8 @@ interface WorldRepository {
 
     fun observeRecentEvents(limit: Int): Flow<List<SimEvent>>
 
+    /** Events after [worldMs], oldest first (subject to the event cap). */
+    suspend fun eventsSince(worldMs: Long): List<SimEvent>
+
     fun observeRecentTrials(limit: Int): Flow<List<PrototypeTrial>>
 }

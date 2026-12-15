@@ -19,10 +19,11 @@ Build strictly one phase at a time. Do not jump ahead.
 
 - **Phase 1 (Core Engine & Persistence):** Data models (WorldState, Citizen, Role, TechNode, Project), Room Database setup, 200 seed characters, 1000x offline time calculator, Attention Bandwidth allocation, and basic autonomous R&D loop. Minimal debug UI to verify ticks and offline catch-up.
 - **Phase 2 (Evolution & World Mechanics):** Role-Synthesis Matrix (Controlled Seeding with population cap), Creative Friction (Design Styles), and Trial-and-Error prototype loop.
-- **Phase 3 (Prophet & Dashboard UI):** Prophet's Executive Digest screen, Active Projects & Tech Tree viewer, Citizen/Role breakdown, and Command Input screen (using local rule-based Prophet parser first).
-- **Phase 4 (Hybrid API Integration):** Connect the `ProphetRepository` to a free-tier LLM API (e.g., Gemini API) using compact JSON state summaries for natural Prophet dialogue and command parsing.
+- **Phase 3 (Prophet & Dashboard UI) — done (v0.3.0):** Top-down Live World canvas (pan/zoom, code-drawn zones, citizens moving by real assignments), Prophet's Executive Digest on launch (from `sim_event`, capped at 5,000 events / 1,000 trials), Command bar with a local rule-based Prophet parser behind `ProphetRepository` (decrees become `USER_COMMAND` work at priority 100), bottom tabs World / Civic / Projects / Tech Tree / Chronicle, Debug screen behind the top-bar dev icon. Room v3 (`prophet_command`, `world_state.lastDigestWorldMs`) via non-destructive `MIGRATION_2_3`.
+- **Phase 4 (Hybrid API Integration):** Connect the `ProphetRepository` to a free-tier LLM API (e.g., Gemini API) using compact JSON state summaries (`ProphetContext`) for natural Prophet dialogue and command parsing, real artifact generation (`compose`), revisions, and a `DivinePreference` memory table. Swap the implementation in `AppContainer`; keep `LocalProphetRepository` as the offline fallback.
 
 ## 4. Workflow Rules
 - Always refer to `DESIGN.md` before designing new mechanics.
 - Keep files modular and concise.
+- On-device tests: `connectedDebugAndroidTest` **uninstalls the app afterwards and wipes the user's world**. Back up the DB first (`adb exec-out run-as com.deanxworld cat databases/dean_x_world.db` plus `-wal`/`-shm`), or install both APKs with `adb install -r` and run `adb shell am instrument -w com.deanxworld.test/androidx.test.runner.AndroidJUnitRunner`.
 - After every significant change, provide the exact Gradle build/test command or verification steps to confirm compilation.

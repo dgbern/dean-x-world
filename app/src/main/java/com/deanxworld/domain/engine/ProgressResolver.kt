@@ -1,5 +1,6 @@
 package com.deanxworld.domain.engine
 
+import com.deanxworld.domain.catalog.SynthesisCatalog
 import com.deanxworld.domain.catalog.TechCatalog
 import com.deanxworld.domain.model.ProjectKind
 import com.deanxworld.domain.model.ProjectStatus
@@ -8,8 +9,14 @@ import com.deanxworld.domain.model.TechStatus
 
 /** A citizen works at full rate on their own discipline or as the tech's specialist; others help at half. */
 internal fun isSpecialistFor(c: MCitizen, p: MProject): Boolean =
-    c.roleId == p.base.requiredRoleId ||
-        (p.base.techId != null && c.roleId == TechCatalog.byId[p.base.techId]?.specialistRoleId)
+    c.roleId == p.base.requiredRoleId || c.roleId == specialistOf(p)
+
+/** The synthesized specialist that works at full rate on a project, if any. */
+internal fun specialistOf(p: MProject): String? = when (p.base.kind) {
+    ProjectKind.CONSTRUCTION -> SynthesisCatalog.ARCHITECT
+    ProjectKind.CREATIVE -> SynthesisCatalog.LINGUIST
+    else -> p.base.techId?.let { TechCatalog.byId[it]?.specialistRoleId }
+}
 
 /** Work rates, time-to-next-event, work application, completions and level-ups. Integer math only. */
 internal class ProgressResolver(private val config: EngineConfig) {

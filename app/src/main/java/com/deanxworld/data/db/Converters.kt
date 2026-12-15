@@ -1,6 +1,8 @@
 package com.deanxworld.data.db
 
 import androidx.room.TypeConverter
+import com.deanxworld.domain.model.CommandIntent
+import com.deanxworld.domain.model.CommandStatus
 import com.deanxworld.domain.model.MethodStyle
 import com.deanxworld.domain.model.NeedReason
 import com.deanxworld.domain.model.NeedStatus
@@ -36,4 +38,10 @@ class Converters {
     @TypeConverter fun needReason(v: String): NeedReason = NeedReason.valueOf(v)
     @TypeConverter fun needStatus(v: NeedStatus): String = v.name
     @TypeConverter fun needStatus(v: String): NeedStatus = NeedStatus.valueOf(v)
+
+    // v3
+    @TypeConverter fun commandIntent(v: CommandIntent): String = v.name
+    @TypeConverter fun commandIntent(v: String): CommandIntent = CommandIntent.valueOf(v)
+    @TypeConverter fun commandStatus(v: CommandStatus): String = v.name
+    @TypeConverter fun commandStatus(v: String): CommandStatus = CommandStatus.valueOf(v)
 }

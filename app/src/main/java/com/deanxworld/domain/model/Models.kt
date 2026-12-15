@@ -15,6 +15,8 @@ data class WorldState(
     val lastCatchUpRealMs: Long = 0,
     val lastCatchUpWorldMs: Long = 0,
     val lastCatchUpDurationMs: Long = 0,
+    /** World time the user last read the Prophet's Executive Digest up to. */
+    val lastDigestWorldMs: Long = 0,
 )
 
 data class Role(
@@ -81,7 +83,13 @@ data class TechNode(
     val isPrototype: Boolean = false,
 )
 
-enum class ProjectKind { RESEARCH, ARCHIVE, PROTOTYPE }
+enum class ProjectKind {
+    RESEARCH, ARCHIVE, PROTOTYPE,
+    /** Phase 3: a structure decreed by the user ("Build a sanctuary"). */
+    CONSTRUCTION,
+    /** Phase 3: a work of art decreed by the user ("Write a poem"). */
+    CREATIVE,
+}
 enum class ProjectOrigin { AUTONOMOUS, USER_COMMAND }
 enum class ProjectStatus { ACTIVE, COMPLETED, CANCELLED }
 
@@ -120,6 +128,7 @@ enum class SimEventType {
     WORLD_CREATED, TECH_UNLOCKED, PROJECT_STARTED, PROJECT_COMPLETED,
     CITIZEN_LEVEL_UP, ERA_ADVANCED, CATCH_UP,
     NEED_RAISED, SPECIALIST_SEEDED, CITIZEN_UPSKILLED, PROTOTYPE_SUCCEEDED, PROTOTYPE_FAILED,
+    COMMAND_ISSUED, COMMAND_COMPLETED,
 }
 
 enum class NeedReason { SPECIALIST_ABSENT, PROTOTYPE_FAILURE, PARENT_OF, DEBUG }
@@ -170,4 +179,26 @@ data class WorldSnapshot(
     val projects: List<Project>,
     val assignments: List<Assignment>,
     val needs: List<RoleNeed> = emptyList(),
+    /** Techs the user has decreed research on; derived from active commands, not stored with the world. */
+    val focusTechIds: Set<String> = emptySet(),
+)
+
+enum class CommandIntent { RESEARCH, BUILD, CREATE, UNKNOWN }
+enum class CommandStatus { ACTIVE, COMPLETED, REJECTED }
+
+/** A decree the user gave the Prophet, and what came of it. */
+data class ProphetCommand(
+    val id: Long = 0,
+    val text: String,
+    val intent: CommandIntent,
+    /** What the decree is about: a tech name, a structure, or a work's title. */
+    val subject: String,
+    val targetTechId: String?,
+    val projectId: Long?,
+    val status: CommandStatus,
+    val prophetReply: String,
+    /** The finished work (a poem, a dedication), written when the project completes. */
+    val artifact: String? = null,
+    val createdAtWorldMs: Long,
+    val completedAtWorldMs: Long? = null,
 )

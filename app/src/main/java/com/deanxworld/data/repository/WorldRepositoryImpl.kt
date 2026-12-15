@@ -47,6 +47,7 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
             db.assignmentDao().deleteAll()
             db.prototypeTrialDao().deleteAll()
             db.roleNeedDao().deleteAll()
+            db.prophetCommandDao().deleteAll()
             db.projectDao().deleteAll()
             db.citizenDao().deleteAll()
             db.techDao().deleteAll()
@@ -69,11 +70,22 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
         db.roleNeedDao().upsertAll(snapshot.needs.map { it.toEntity() })
         if (newEvents.isNotEmpty()) db.simEventDao().insertAll(newEvents.map { it.toEntity() })
         if (newTrials.isNotEmpty()) db.prototypeTrialDao().insertAll(newTrials.map { it.toEntity() })
+        // Phase 3: cap the logs so they never grow without bound.
+        if (newEvents.isNotEmpty()) db.simEventDao().pruneTo(EVENT_CAP)
+        if (newTrials.isNotEmpty()) db.prototypeTrialDao().pruneTo(TRIAL_CAP)
     }
 
     override fun observeRecentEvents(limit: Int): Flow<List<SimEvent>> =
         db.simEventDao().observeRecent(limit).map { list -> list.map { it.toDomain() } }
 
+    override suspend fun eventsSince(worldMs: Long): List<SimEvent> =
+        db.simEventDao().since(worldMs).map { it.toDomain() }
+
     override fun observeRecentTrials(limit: Int): Flow<List<PrototypeTrial>> =
         db.prototypeTrialDao().observeRecent(limit).map { list -> list.map { it.toDomain() } }
+
+    companion object {
+        const val EVENT_CAP = 5_000
+        const val TRIAL_CAP = 1_000
+    }
 }

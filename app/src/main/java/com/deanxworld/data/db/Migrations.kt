@@ -39,3 +39,21 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_prototype_trial_projectId` ON `prototype_trial` (`projectId`)")
     }
 }
+
+/**
+ * Phase 3. Adds the digest read marker (set to "now" so the first digest covers only time away
+ * after the update) and the prophet_command table. Nothing is dropped or rewritten.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `lastDigestWorldMs` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE `world_state` SET `lastDigestWorldMs` = `worldTimeMs`")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `prophet_command` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`text` TEXT NOT NULL, `intent` TEXT NOT NULL, `subject` TEXT NOT NULL, `targetTechId` TEXT, " +
+                "`projectId` INTEGER, `status` TEXT NOT NULL, `prophetReply` TEXT NOT NULL, `artifact` TEXT, " +
+                "`createdAtWorldMs` INTEGER NOT NULL, `completedAtWorldMs` INTEGER)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_prophet_command_status` ON `prophet_command` (`status`)")
+    }
+}

@@ -3,6 +3,7 @@ package com.deanxworld.data.mapper
 import com.deanxworld.data.db.entity.AssignmentEntity
 import com.deanxworld.data.db.entity.CitizenEntity
 import com.deanxworld.data.db.entity.ProjectEntity
+import com.deanxworld.data.db.entity.ProphetCommandEntity
 import com.deanxworld.data.db.entity.PrototypeTrialEntity
 import com.deanxworld.data.db.entity.RoleNeedEntity
 import com.deanxworld.data.db.entity.RoleEntity
@@ -12,6 +13,7 @@ import com.deanxworld.data.db.entity.WorldStateEntity
 import com.deanxworld.domain.model.Assignment
 import com.deanxworld.domain.model.Citizen
 import com.deanxworld.domain.model.Project
+import com.deanxworld.domain.model.ProphetCommand
 import com.deanxworld.domain.model.PrototypeTrial
 import com.deanxworld.domain.model.RoleNeed
 import com.deanxworld.domain.model.Role
@@ -21,11 +23,11 @@ import com.deanxworld.domain.model.WorldState
 
 fun WorldStateEntity.toDomain() = WorldState(
     worldTimeMs, lastRealTimeMs, timeScale, rngSeed, rngState, currentEra, populationCap,
-    lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs,
+    lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs,
 )
 fun WorldState.toEntity() = WorldStateEntity(
     1, worldTimeMs, lastRealTimeMs, timeScale, rngSeed, rngState, currentEra, populationCap,
-    lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs,
+    lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs,
 )
 
 fun RoleEntity.toDomain() = Role(id, name, tier, parentRoleAId, parentRoleBId, createdAtWorldMs)
@@ -65,3 +67,10 @@ fun PrototypeTrialEntity.toDomain() =
     PrototypeTrial(id, projectId, techId, attempt, worldTimeMs, chanceBp, roll, succeeded, rootCause, missingRoleId)
 fun PrototypeTrial.toEntity() =
     PrototypeTrialEntity(0, projectId, techId, attempt, worldTimeMs, chanceBp, roll, succeeded, rootCause, missingRoleId)
+
+fun ProphetCommandEntity.toDomain() = ProphetCommand(
+    id, text, intent, subject, targetTechId, projectId, status, prophetReply, artifact, createdAtWorldMs, completedAtWorldMs,
+)
+fun ProphetCommand.toEntity() = ProphetCommandEntity(
+    id, text, intent, subject, targetTechId, projectId, status, prophetReply, artifact, createdAtWorldMs, completedAtWorldMs,
+)

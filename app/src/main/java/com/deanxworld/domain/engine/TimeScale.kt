@@ -26,6 +26,8 @@ object TimeScale {
 
     fun formatWorldSpan(worldMs: Long): String {
         val days = worldMs / DAY_MS
+        if (days == 0L) return "${worldMs / 3_600_000L} hours"
+        if (days == 1L) return "1 day"
         return if (days >= DAYS_PER_YEAR) "%.2f years".format(days.toDouble() / DAYS_PER_YEAR) else "$days days"
     }
 

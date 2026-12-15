@@ -45,4 +45,7 @@ data class EngineConfig(
     val reworkPct: Int = 30,
     /** Below this average discipline level a failure is a skill gap. */
     val skillGapLevel: Int = 5,
+    // Phase 3 — decrees
+    /** A decreed project may take twice the usual team. */
+    val decreeMaxAssignees: Int = 80,
 )

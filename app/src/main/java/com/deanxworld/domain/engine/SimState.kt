@@ -41,12 +41,15 @@ internal class MProject(val base: Project) {
     var retryBonusBp = base.retryBonusBp
     var lastRootCause = base.lastRootCause
     var styleFlavor = base.styleFlavor
+    /** Mutable so a user decree can promote an autonomous project. */
+    var priority = base.priority
     /** citizenId -> assignedAtWorldMs, insertion-ordered. */
     val assignees = LinkedHashMap<Long, Long>()
 
     fun toModel() = base.copy(
         status = status, workDone = workDone, completedAtWorldMs = completedAt,
         attempt = attempt, retryBonusBp = retryBonusBp, lastRootCause = lastRootCause, styleFlavor = styleFlavor,
+        priority = priority,
     )
 }
 
@@ -59,6 +62,8 @@ internal class SimState(snapshot: WorldSnapshot) {
     val rng = DeterministicRandom(baseWorld.rngState)
     var currentEra = baseWorld.currentEra
     val populationCap = baseWorld.populationCap
+    /** Phase 3: techs the user decreed; their open prerequisites get command priority. */
+    val focusTechIds: Set<String> = snapshot.focusTechIds
     val roles: MutableList<Role> = snapshot.roles.toMutableList()
 
     val citizens: MutableList<MCitizen> = snapshot.citizens.sortedBy { it.id }.map(::MCitizen).toMutableList()
@@ -149,6 +154,7 @@ internal class SimState(snapshot: WorldSnapshot) {
         assignments = projects.flatMap { p -> p.assignees.map { (cid, at) -> Assignment(cid, p.id, at) } }
             .sortedWith(compareBy({ it.projectId }, { it.citizenId })),
         needs = needsInOrder(),
+        focusTechIds = focusTechIds,
     )
 }
 
