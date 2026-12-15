@@ -99,3 +99,35 @@ A personal Android simulation app where the user acts as the **God** of a post-s
 - New specialists: Electrical Engineer (Physicist + Engineer), Software Engineer (Mathematician + Engineer), Systems Engineer (Software Engineer + Electrical Engineer, tier 4), Aerospace Engineer (Mechanical Engineer + Physicist). Existing AI Architect, Rocket Scientist and Megastructure Builder now have techs. Retry specialists: a failed Aeronautics needs a Rocket Scientist, Rocketry an Aerospace Engineer, AI and Space Habitats a Systems Engineer.
 - Worlds saved before Phase 4 pick up the new nodes on load: a node whose prerequisites are all known opens as available.
 
+
+## 7. Phase 5: The Pixel-Art Living Island
+The World tab shows the civilization as a small pixel-art island, drawn 100% in code. Nothing in it changes the simulation: it is a picture of the real state.
+
+### A. The island
+- `IslandGenerator.generate(rngSeed)`: a 160×200 tile map (4 world pixels a tile), deterministic per world. Value-noise elevation with a radial falloff gives deep and shallow water, sand, grass, forest and hills; up to three rivers meander from the hills to the sea.
+- `Bake` paints the terrain once into a single bitmap (textured tiles, slope shading, shore foam, plazas, Zen gardens, fields, lawns, roads and bridges). It is drawn with nearest-neighbour filtering (`FilterQuality.None`), so pixels stay crisp at every zoom.
+- Atmosphere is drawn live over it: shimmering water, drifting clouds with shadows (they fade as you zoom in), chimney and forge smoke, sparks.
+
+### B. The town grows with technology
+`TownPlanner` lays out the Sanctuary in the centre and the four districts (Research Hub, Maker Yards, Knowledge Archive, Prototype Range) around it, linked by roads, then places buildings by what is unlocked:
+- Eras 0–1: huts, campfire, dirt paths, standing stones; kilns and forges (smoke); temple and plaza from Masonry.
+- Era 2: stone roads and bridges, windmills with fields, a waterwheel, observatory, steam works (steam plumes), university.
+- Era 3: power poles and wires, streetlights, modern workshops.
+- Era 4: a Computing Hub of glowing cyan server towers; data conduits pulse along roads from Computer Networks.
+- Era 5: fusion plant, a coastal launch pad (a rocket lifts off now and then), satellites and aircraft, and a megastructure whose ring rises with its project's progress (with a space-elevator tether once Space Elevator is known).
+- A building tech under research shows as scaffolding with a crane; the building appears from the ground up with live progress.
+
+### C. A lived-in world
+- Homes line the roads; their number follows population, and they upgrade by tier (hut → cottage → stone house → townhouse → solar house → eco tower) as techs unlock.
+- Civic Planners and Architects add parks, fountains, flowers, benches, gardens and tree-lined boulevards; solarpunk, no pollution.
+- Dominant style: Minimalist adds a Zen garden by the Sanctuary; Monumental adds obelisks, statues and a Grand Arch.
+- Finished Build decrees become permanent landmarks, named after their work's latest title, on a ring around the Sanctuary (positions never move). Their shape (spire, pagoda, dome, pyramid, colonnade) comes from the title. Decrees still being built show as a site with scaffolding.
+
+### D. Citizens, zoom detail and inspection
+- `Crowd` gives every citizen a route: home → road → their real assigned project's district → a work spot (teams fan out by headcount) and back. Role colour, two-frame walk.
+- Zoomed in, they work: builders hammer (dust, sparks), makers haul crates to prototypes, thinkers/storytellers/developers/engineers/scholars show bulb, scroll, code, gear and book icons, stewards water the parks. A recent prototype failure puffs smoke over the test stand.
+- Tap a citizen for name, role, level, style and current task (with progress); tap a building or landmark for its details. A landmark's card opens its decree and its dedication.
+- Pinch or double-tap to zoom (about 1 to 11 screen pixels per world pixel).
+
+### E. Performance
+- Island, town and bake take a few ms on the JVM and run on `Dispatchers.Default`; the town is replanned only when its coarse inputs change. On the phone, frames are ~5 ms median and ~10 ms at the 99th percentile. The 7-day catch-up is unchanged (6–10 ms).

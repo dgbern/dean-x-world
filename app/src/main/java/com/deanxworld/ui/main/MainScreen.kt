@@ -146,7 +146,7 @@ fun MainScreen(
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 } else {
                     when (tab) {
-                        Tab.WORLD -> WorldTab(snapshot, isSystemInDarkTheme())
+                        Tab.WORLD -> WorldTab(snapshot, state.commands, state.events, { onOpenWork(it) }, state.landmarkNames)
                         Tab.CIVIC -> CivicTab(snapshot)
                         Tab.PROJECTS -> ProjectsTab(snapshot, state.commands, state.preferences, onOpenWork, onForgetPreference)
                         Tab.TECH -> TechTreeTab(snapshot)

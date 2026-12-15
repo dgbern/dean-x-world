@@ -1,0 +1,582 @@
+package com.deanxworld.ui.world.island
+
+import com.deanxworld.domain.catalog.SynthesisCatalog
+import com.deanxworld.domain.catalog.TechCatalog
+import com.deanxworld.domain.engine.TimeScale
+import com.deanxworld.domain.model.ProjectKind
+import com.deanxworld.domain.model.ProjectOrigin
+import com.deanxworld.domain.model.ProjectStatus
+import com.deanxworld.domain.model.ScaleStyle
+import com.deanxworld.domain.model.TechStatus
+import com.deanxworld.domain.model.WorldSnapshot
+import java.util.PriorityQueue
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/** The town's districts, at fixed offsets (in tiles) from the island's heart. */
+enum class District(val label: String, val dx: Int, val dy: Int) {
+    SANCTUARY("Prophet's Sanctuary", 0, 0),
+    RESEARCH_HUB("Research Hub", -24, -24),
+    MAKER_YARDS("Maker Yards", 24, -24),
+    ARCHIVE("Knowledge Archive", -24, 24),
+    PROTOTYPE_AREA("Prototype Range", 24, 24),
+}
+
+enum class Kind {
+    // Homes, by growth tier.
+    HUT, COTTAGE, STONE_HOUSE, TOWNHOUSE, SOLAR_HOUSE, ECO_TOWER,
+    // District buildings.
+    STANDING_STONES, TEMPLE, THINKERS_TENT, SCROLL_HALL, UNIVERSITY, LAB, CAIRN, LIBRARY,
+    WORKBENCH, KILN, FORGE, STEAM_WORKS, WORKSHOP, TEST_FRAME, TEST_STAND,
+    // Technology.
+    CAMPFIRE, WINDMILL, WATERWHEEL, OBSERVATORY, STREETLIGHT, POWER_POLE, SERVER_TOWER,
+    FUSION_PLANT, LAUNCHPAD, MEGASTRUCTURE,
+    // Beautification and style.
+    TREE, PARK, FOUNTAIN, FLOWERS, BENCH, STATUE, OBELISK, ARCH, ZEN_STONE,
+    // The Creator's decrees.
+    LANDMARK, SITE,
+}
+
+/**
+ * One thing standing on the island. [x], [y] are its bottom-centre in world pixels.
+ * [projectId] links live progress (scaffolds and decree sites) and inspection.
+ */
+data class Structure(
+    val kind: Kind,
+    val x: Int,
+    val y: Int,
+    val title: String,
+    val detail: String = "",
+    val projectId: Long? = null,
+    val variant: Int = 0,
+    /** Under construction: drawn rising behind scaffolding as its project progresses. */
+    val scaffold: Boolean = false,
+    /** Road this structure sits on and how far along it, for walkers' routes. */
+    val road: Int = -1,
+    val roadPos: Int = 0,
+    val district: District? = null,
+)
+
+enum class RoadType { DIRT, STONE }
+
+/** A road from the Sanctuary (index 0) outward, as tile indices (y * w + x). */
+class Road(val tiles: IntArray, val to: String)
+
+enum class GroundKind { PLAZA, ZEN_GARDEN, FIELD, PARK_LAWN }
+data class Ground(val kind: GroundKind, val x0: Int, val y0: Int, val x1: Int, val y1: Int)
+
+/** Everything the planner needs, kept coarse so the plan is only rebuilt when the town would change. */
+data class TownInputs(
+    val unlocked: Set<String>,
+    val era: Int,
+    val population: Int,
+    val avgLevel: Int,
+    val years: Int,
+    val civicPlanners: Int,
+    val civicLevel: Int,
+    val architects: Int,
+    val scale: ScaleStyle,
+    /** Active projects researching a tech that has a building: techId -> projectId. */
+    val buildingTechProjects: Map<String, Long>,
+    val sites: List<Decreed>,
+    val landmarks: List<Decreed>,
+) {
+    data class Decreed(val projectId: Long, val title: String, val builtAtWorldMs: Long?, val styleFlavor: String?)
+
+    fun has(tech: String) = tech in unlocked
+
+    companion object {
+        /** Techs with their own building on the island (shown as a scaffold while researched). */
+        val BUILDING_TECHS = setOf(
+            "POTTERY_KILNS", "METALLURGY", "MECHANICS", "STEAM_POWER", "ASTRONOMY", "UNIVERSITIES",
+            "ELECTRIC_MOTORS", "COMPUTING", "FUSION_POWER", "ROCKETRY", "MEGASTRUCTURES", "SPACE_ELEVATOR",
+        )
+
+        fun of(s: WorldSnapshot, names: Map<Long, String> = emptyMap()): TownInputs {
+            val unlocked = s.techStates.filter { it.status == TechStatus.UNLOCKED }.map { it.techId }.toSet()
+            val pop = s.citizens.size
+            val civic = s.citizens.filter { it.roleId == SynthesisCatalog.CIVIC_PLANNER }
+            val mono = s.citizens.count { it.scaleStyle == ScaleStyle.MONUMENTAL }
+            val construction = s.projects.filter { it.kind == ProjectKind.CONSTRUCTION && it.origin == ProjectOrigin.USER_COMMAND }
+            fun decreed(p: com.deanxworld.domain.model.Project) =
+                Decreed(p.id, names[p.id] ?: p.title.removePrefix("Build: "), p.completedAtWorldMs, p.styleFlavor)
+            return TownInputs(
+                unlocked = unlocked,
+                era = s.world.currentEra,
+                population = pop,
+                // Bucketed so small level-ups don't replan the town every tick.
+                avgLevel = if (pop == 0) 0 else (s.citizens.sumOf { it.skillLevel } / pop) / 5 * 5,
+                years = (s.world.worldTimeMs / (365 * TimeScale.DAY_MS)).toInt() / 5 * 5,
+                civicPlanners = civic.size,
+                civicLevel = civic.sumOf { it.skillLevel } / 25 * 25,
+                architects = s.citizens.count { it.roleId == SynthesisCatalog.ARCHITECT },
+                scale = if (mono * 2 > pop) ScaleStyle.MONUMENTAL else ScaleStyle.MINIMALIST,
+                buildingTechProjects = s.projects
+                    .filter { it.status == ProjectStatus.ACTIVE && it.techId in BUILDING_TECHS && it.techId !in unlocked }
+                    .associate { it.techId!! to it.id },
+                sites = construction.filter { it.status == ProjectStatus.ACTIVE }.map(::decreed),
+                landmarks = construction.filter { it.status == ProjectStatus.COMPLETED }.map(::decreed),
+            )
+        }
+    }
+}
+
+class Town(
+    val map: IslandMap,
+    val inputs: TownInputs,
+    val roads: List<Road>,
+    val roadType: RoadType,
+    val woodenBridges: Boolean,
+    val structures: List<Structure>,
+    val grounds: List<Ground>,
+    /** Pairs of pole tops (x0, y0, x1, y1 in world px) for power lines. */
+    val wires: FloatArray,
+    /** Roads that carry glowing data conduits. */
+    val conduitRoads: List<Int>,
+    val districtAt: Map<District, Pair<Int, Int>>,
+    val districtRoad: Map<District, Int>,
+) {
+    val houses = structures.filter { it.kind.ordinal <= Kind.ECO_TOWER.ordinal }
+    val parks = structures.filter { it.kind == Kind.PARK || it.kind == Kind.FOUNTAIN || it.kind == Kind.LANDMARK || it.kind == Kind.STATUE }
+    fun tileCenter(t: Int): Pair<Float, Float> = ((t % map.w) * TILE_PX + TILE_PX / 2f) to ((t / map.w) * TILE_PX + TILE_PX / 2f)
+}
+
+/** Lays out the town from the island and the civilization's state. Pure and deterministic. */
+class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
+    private val w = map.w
+    private val h = map.h
+    private val used = BooleanArray(w * h)
+    private val roadTile = BooleanArray(w * h)
+    private val structures = ArrayList<Structure>()
+    private val grounds = ArrayList<Ground>()
+    private val roads = ArrayList<Road>()
+    private val wires = ArrayList<Float>()
+    private val cx = IslandGenerator.CX
+    private val cy = IslandGenerator.CY
+
+    private fun buildable(x: Int, y: Int) = map.inside(x, y) && map[x, y].let { it == Tile.GRASS || it == Tile.FOREST || it == Tile.SAND }
+
+    private fun free(x: Int, y: Int, fw: Int, fh: Int, hills: Boolean = false): Boolean {
+        for (yy in y until y + fh) for (xx in x until x + fw) {
+            if (!map.inside(xx, yy)) return false
+            val t = map[xx, yy]
+            val ok = buildable(xx, yy) || (hills && t == Tile.HILL)
+            if (!ok || used[yy * w + xx] || roadTile[yy * w + xx]) return false
+        }
+        return true
+    }
+
+    private fun occupy(x: Int, y: Int, fw: Int, fh: Int, pad: Int = 0) {
+        for (yy in y - pad until y + fh + pad) for (xx in x - pad until x + fw + pad) if (map.inside(xx, yy)) used[yy * w + xx] = true
+    }
+
+    /** Nearest free spot for a [fw]x[fh]-tile footprint around a tile, searched in growing rings. */
+    private fun spot(tx: Int, ty: Int, fw: Int, fh: Int, maxR: Int = 14, hills: Boolean = false): Pair<Int, Int>? {
+        for (r in 0..maxR) for (dy in -r..r) for (dx in -r..r) {
+            if (max(abs(dx), abs(dy)) != r) continue
+            val x = tx + dx - fw / 2
+            val y = ty + dy - fh / 2
+            if (free(x, y, fw, fh, hills)) return x to y
+        }
+        return null
+    }
+
+    private fun put(
+        kind: Kind, tx: Int, ty: Int, fw: Int, fh: Int, title: String, detail: String = "",
+        projectId: Long? = null, variant: Int = 0, scaffold: Boolean = false, district: District? = null,
+        maxR: Int = 14, pad: Int = 0, hills: Boolean = false,
+    ): Structure? {
+        val (x, y) = spot(tx, ty, fw, fh, maxR, hills) ?: return null
+        occupy(x, y, fw, fh, pad)
+        val (road, pos) = nearestRoad(x + fw / 2, y + fh)
+        val s = Structure(kind, (x * TILE_PX + fw * TILE_PX / 2), (y + fh) * TILE_PX, title, detail, projectId, variant, scaffold, road, pos, district)
+        structures += s
+        return s
+    }
+
+    private fun nearestRoad(tx: Int, ty: Int): Pair<Int, Int> {
+        var best = -1
+        var bestPos = 0
+        var bestD = Int.MAX_VALUE
+        roads.forEachIndexed { ri, r ->
+            r.tiles.forEachIndexed { i, t ->
+                val d = abs(t % w - tx) + abs(t / w - ty)
+                if (d < bestD) { bestD = d; best = ri; bestPos = i }
+            }
+        }
+        return best to bestPos
+    }
+
+    /** Land tile nearest to a point, for anchors that fall in the sea. */
+    private fun anchor(tx: Int, ty: Int, room: Int = 3): Pair<Int, Int> {
+        for (r in 0..40) for (dy in -r..r) for (dx in -r..r) {
+            if (max(abs(dx), abs(dy)) != r) continue
+            val x = tx + dx
+            val y = ty + dy
+            var ok = true
+            for (yy in y - room..y + room) for (xx in x - room..x + room) if (!buildable(xx, yy)) ok = false
+            if (ok) return x to y
+        }
+        return cx to cy
+    }
+
+    /** Cheapest walkable route (A*); rivers are crossed by bridges, the sea never. */
+    private fun route(from: Int, to: Int): IntArray? {
+        val g = FloatArray(w * h) { Float.MAX_VALUE }
+        val prev = IntArray(w * h) { -1 }
+        val open = PriorityQueue<Long>(compareBy { (it ushr 32).toInt().let { f -> Float.fromBits(f) } })
+        fun hcost(t: Int) = (abs(t % w - to % w) + abs(t / w - to / w)).toFloat()
+        g[from] = 0f
+        open += (hcost(from).toRawBits().toLong() shl 32) or from.toLong()
+        val dx = intArrayOf(1, -1, 0, 0)
+        val dy = intArrayOf(0, 0, 1, -1)
+        while (open.isNotEmpty()) {
+            val cur = (open.poll()!! and 0xFFFFFFFFL).toInt()
+            if (cur == to) break
+            val x = cur % w
+            val y = cur / w
+            for (d in 0 until 4) {
+                val nx = x + dx[d]
+                val ny = y + dy[d]
+                if (!map.inside(nx, ny)) continue
+                val t = map[nx, ny]
+                if (t == Tile.DEEP || t == Tile.SHALLOW) continue
+                val n = ny * w + nx
+                val step = when {
+                    roadTile[n] -> 0.4f // share existing roads
+                    t == Tile.RIVER -> 6f
+                    t == Tile.HILL -> 4f
+                    t == Tile.FOREST -> 2f
+                    else -> 1f
+                }
+                val ng = g[cur] + step
+                if (ng < g[n]) {
+                    g[n] = ng
+                    prev[n] = cur
+                    open += ((ng + hcost(n)).toRawBits().toLong() shl 32) or n.toLong()
+                }
+            }
+        }
+        if (prev[to] < 0 && to != from) return null
+        val path = ArrayList<Int>()
+        var c = to
+        while (c != -1) { path += c; c = prev[c] }
+        return path.reversed().toIntArray()
+    }
+
+    private fun addRoad(tx: Int, ty: Int, to: String): Int {
+        val path = route(cy * w + cx, ty * w + tx) ?: return -1
+        for (t in path) roadTile[t] = true
+        roads += Road(path, to)
+        return roads.lastIndex
+    }
+
+    fun plan(): Town {
+        val has = inp::has
+        val era = inp.era
+
+        // 1. Anchors and roads.
+        val center = anchor(cx, cy, 4)
+        val districtAt = LinkedHashMap<District, Pair<Int, Int>>()
+        for (d in District.entries) districtAt[d] = if (d == District.SANCTUARY) center else anchor(cx + d.dx, cy + d.dy, 3)
+        val districtRoad = HashMap<District, Int>()
+        for ((d, p) in districtAt) if (d != District.SANCTUARY) districtRoad[d] = addRoad(p.first, p.second, d.label)
+
+        // Decree buildings take the ring between the districts, in the order they were decreed.
+        val decreed = (inp.landmarks + inp.sites).sortedBy { it.projectId }
+        val ringAt = ArrayList<Pair<Int, Int>>()
+        decreed.forEachIndexed { i, _ ->
+            val a = Math.toRadians(-90.0 + (i % 8) * 90.0 + (i / 4 % 2) * 45.0 + (i / 8) * 22.5)
+            val r = 34 + (i / 8) * 8
+            val p = anchor(cx + (r * cos(a)).toInt(), cy + (r * 1.2 * sin(a)).toInt(), 3)
+            ringAt += p
+            addRoad(p.first, p.second, decreed[i].title)
+        }
+
+        // Era 5 sites: a launch pad on the coast and the megastructure in the north.
+        val coast = if (has("ROCKETRY") || "ROCKETRY" in inp.buildingTechProjects) coastSpot(0.6) else null
+        if (coast != null) addRoad(coast.first, coast.second, "Launch Pad")
+        val north = if (has("MEGASTRUCTURES") || "MEGASTRUCTURES" in inp.buildingTechProjects) anchor(cx, cy - 46, 4) else null
+        if (north != null) addRoad(north.first, north.second, "Megastructure")
+
+        val roadType = if ((has("MASONRY") && has("WHEEL")) || has("CIVIL_ENGINEERING")) RoadType.STONE else RoadType.DIRT
+        val woodenBridges = !has("MASONRY")
+
+        // 2. Grounds: the central plaza (and a Zen garden for a Minimalist people).
+        val (scx, scy) = center
+        if (has("MASONRY")) grounds += Ground(GroundKind.PLAZA, scx - 5, scy - 4, scx + 5, scy + 4)
+        occupy(scx - 4, scy - 3, 9, 7)
+        val minimalist = inp.scale == ScaleStyle.MINIMALIST
+        if (minimalist && has("ARCHITECTURE")) {
+            // The first quiet corner near the Sanctuary that roads and buildings leave free.
+            val spot = listOf(8 to 6, -15 to 6, 8 to -11, -15 to -11, 10 to -3, -17 to -3, -4 to 8, -4 to -13, 14 to 10, -19 to 10)
+                .map { (dx, dy) -> scx + dx to scy + dy }
+                .firstOrNull { (x, y) -> free(x, y, 8, 6) }
+            if (spot != null) {
+                val (zx, zy) = spot
+                grounds += Ground(GroundKind.ZEN_GARDEN, zx, zy, zx + 7, zy + 5)
+                occupy(zx, zy, 8, 6)
+                structures += Structure(Kind.ZEN_STONE, (zx + 2) * TILE_PX, (zy + 3) * TILE_PX, "Zen Garden", "Raked gravel and still stones, for a Minimalist people")
+                structures += Structure(Kind.ZEN_STONE, (zx + 5) * TILE_PX, (zy + 4) * TILE_PX, "Zen Garden", "Raked gravel and still stones, for a Minimalist people", variant = 1)
+            }
+        }
+
+        // 3. The Sanctuary itself.
+        structures += if (has("MASONRY")) {
+            Structure(Kind.TEMPLE, scx * TILE_PX + 2, (scy + 2) * TILE_PX, "Prophet's Sanctuary", "Where the Creator's decrees are heard", district = District.SANCTUARY)
+        } else {
+            Structure(Kind.STANDING_STONES, scx * TILE_PX + 2, (scy + 2) * TILE_PX, "Prophet's Sanctuary", "A ring of standing stones where the people gather", district = District.SANCTUARY)
+        }
+        if (has("FIRE_MASTERY") && !has("ELECTRICITY")) put(Kind.CAMPFIRE, scx - 6, scy + 1, 1, 1, "Sanctuary fire", "Kept burning since Fire Mastery")
+        if (!minimalist && has("MASONRY")) {
+            put(Kind.OBELISK, scx - 6, scy - 3, 1, 1, "Obelisk", "Monumental taste: tall stone for the people's pride")
+            put(Kind.OBELISK, scx + 7, scy - 3, 1, 1, "Obelisk", "Monumental taste: tall stone for the people's pride")
+        }
+
+        // 4. District buildings by era.
+        fun at(d: District) = districtAt.getValue(d)
+        fun scaffoldFor(tech: String) = inp.buildingTechProjects[tech]
+        fun techBuilding(tech: String, kind: Kind, d: District?, tx: Int, ty: Int, fw: Int, fh: Int, title: String, maxR: Int = 14, hills: Boolean = false): Structure? {
+            val name = TechCatalog.byId[tech]?.name ?: tech
+            return when {
+                has(tech) -> put(kind, tx, ty, fw, fh, title, "From $name (Era ${TechCatalog.byId[tech]?.era})", district = d, maxR = maxR, hills = hills)
+                scaffoldFor(tech) != null -> put(kind, tx, ty, fw, fh, "$title (rising)", "The people are building it as they research $name", projectId = scaffoldFor(tech), scaffold = true, district = d, maxR = maxR, hills = hills)
+                else -> null
+            }
+        }
+        run {
+            val (x, y) = at(District.RESEARCH_HUB)
+            val (kind, title) = when {
+                has("MODERN_PHYSICS") -> Kind.LAB to "Research Laboratory"
+                has("UNIVERSITIES") -> Kind.UNIVERSITY to "University"
+                has("WRITING") -> Kind.SCROLL_HALL to "Hall of Scrolls"
+                else -> Kind.THINKERS_TENT to "Thinkers' Tent"
+            }
+            put(kind, x, y, 4, 3, title, "Where research and theory happen", district = District.RESEARCH_HUB)
+            if (has("COMPUTING") || scaffoldFor("COMPUTING") != null) {
+                val towers = 2 + listOf("ELECTRONICS", "INFORMATION_THEORY", "SOFTWARE_ENGINEERING", "COMPUTER_NETWORKS", "ROBOTICS", "MACHINE_LEARNING", "ARTIFICIAL_INTELLIGENCE").count(has)
+                for (i in 0 until if (has("COMPUTING")) towers else 1) {
+                    techBuilding("COMPUTING", Kind.SERVER_TOWER, District.RESEARCH_HUB, x - 6 + (i % 4) * 2, y + 5 + (i / 4) * 4, 1, 1, "Computing Hub server")
+                }
+            }
+            techBuilding("ASTRONOMY", Kind.OBSERVATORY, District.RESEARCH_HUB, x - 8, y - 8, 3, 2, "Observatory", maxR = 18, hills = true)
+        }
+        run {
+            val (x, y) = at(District.ARCHIVE)
+            if (has("ARCHIVES")) put(Kind.LIBRARY, x, y, 4, 3, "Great Library", "The Knowledge Archive", variant = if (has("PRINTING")) 1 else 0, district = District.ARCHIVE)
+            else put(Kind.CAIRN, x, y, 2, 2, "Memory Cairn", "Stories kept by the Observers", district = District.ARCHIVE)
+        }
+        run {
+            val (x, y) = at(District.MAKER_YARDS)
+            if (has("STONE_TOOLS")) put(Kind.WORKBENCH, x, y + 2, 2, 1, "Workbench", "Where Makers shape tools", district = District.MAKER_YARDS)
+            techBuilding("POTTERY_KILNS", Kind.KILN, District.MAKER_YARDS, x - 4, y - 2, 2, 2, "Kiln")
+            techBuilding("METALLURGY", Kind.FORGE, District.MAKER_YARDS, x + 4, y - 2, 2, 2, "Forge")
+            techBuilding("STEAM_POWER", Kind.STEAM_WORKS, District.MAKER_YARDS, x, y - 5, 3, 3, "Steam Works")
+            techBuilding("ELECTRIC_MOTORS", Kind.WORKSHOP, District.MAKER_YARDS, x + 6, y + 3, 4, 3, "Modern Workshop")
+            techBuilding("FUSION_POWER", Kind.FUSION_PLANT, District.MAKER_YARDS, x + 12, y - 6, 4, 4, "Fusion Plant", maxR = 18)
+        }
+        run {
+            val (x, y) = at(District.PROTOTYPE_AREA)
+            if (has("STEEL_CONSTRUCTION")) put(Kind.TEST_STAND, x, y, 3, 2, "Steel Test Stand", "Prototypes are tried here", district = District.PROTOTYPE_AREA)
+            else put(Kind.TEST_FRAME, x, y, 3, 2, "Test Frame", "Prototypes are tried here", district = District.PROTOTYPE_AREA)
+        }
+        // Mills and waterwheels arrive with Mechanics.
+        if (has("MECHANICS") || scaffoldFor("MECHANICS") != null) {
+            for (i in 0 until if (has("MECHANICS")) 3 else 1) {
+                val a = Math.toRadians(200.0 + i * 50.0)
+                val s = techBuilding("MECHANICS", Kind.WINDMILL, null, cx + (40 * cos(a)).toInt(), cy + (40 * sin(a)).toInt(), 2, 2, "Windmill", maxR = 16)
+                if (s != null && has("MECHANICS")) {
+                    val fx = s.x / TILE_PX + 2
+                    val fy = s.y / TILE_PX - 2
+                    if (free(fx, fy, 6, 4)) { grounds += Ground(GroundKind.FIELD, fx, fy, fx + 5, fy + 3); occupy(fx, fy, 6, 4) }
+                }
+            }
+            if (has("MECHANICS")) waterwheel(at(District.MAKER_YARDS))
+        }
+
+        // 5. Era 5: rockets and the megastructure.
+        if (coast != null) {
+            techBuilding("ROCKETRY", Kind.LAUNCHPAD, null, coast.first, coast.second, 4, 3, "Launch Pad")
+        }
+        if (north != null) {
+            val tech = if (has("MEGASTRUCTURES")) "SPACE_ELEVATOR" else "MEGASTRUCTURES"
+            val built = has("MEGASTRUCTURES")
+            val pid = inp.buildingTechProjects[tech]
+            put(
+                Kind.MEGASTRUCTURE, north.first, north.second, 6, 4,
+                if (built) "Megastructure" else "Megastructure (rising)",
+                if (built) "From Megastructures (Era 5)" + if (has("SPACE_ELEVATOR")) " · the Space Elevator climbs from it" else "" else "Scaffolding rises as the people research Megastructures",
+                projectId = if (built) pid else inp.buildingTechProjects["MEGASTRUCTURES"],
+                variant = if (has("SPACE_ELEVATOR")) 1 else 0, scaffold = !built, maxR = 18,
+            )
+        }
+
+        // 6. The Creator's decrees: sites under scaffolding, then permanent landmarks.
+        decreed.forEachIndexed { i, d ->
+            val (x, y) = ringAt[i]
+            val done = d.builtAtWorldMs != null
+            put(
+                if (done) Kind.LANDMARK else Kind.SITE, x, y, 5, 4, d.title,
+                if (done) "Raised by decree · completed ${TimeScale.formatWorld(d.builtAtWorldMs!!)}" + (d.styleFlavor?.let { " · built in a $it style" } ?: "")
+                else "Being built by decree",
+                projectId = d.projectId, variant = (Hash.ofString(d.title) and 0x7FFFFFFF).toInt(), scaffold = !done, maxR = 10, pad = 1,
+            )
+        }
+
+        // 7. Homes along the roads, upgraded as the people grow.
+        val tiers = listOf(
+            true, inp.era >= 1 || has("SHELTER") && has("MASONRY"), has("MASONRY") && has("ARCHITECTURE"),
+            has("STEEL_CONSTRUCTION") || has("ELECTRICITY"), has("ELECTRONICS"), has("SPACE_HABITATS") || has("FUSION_POWER"),
+        )
+        val topTier = tiers.lastIndexOf(true)
+        val upgradeShare = (0.3f + inp.avgLevel / 50f + inp.architects * 0.03f + inp.years / 400f).coerceIn(0.3f, 1f)
+        val homeKinds = arrayOf(Kind.HUT, Kind.COTTAGE, Kind.STONE_HOUSE, Kind.TOWNHOUSE, Kind.SOLAR_HOUSE, Kind.ECO_TOWER)
+        val homeNames = arrayOf("Hut", "Timber Cottage", "Stone House", "Townhouse", "Solar House", "Garden Tower")
+        val homes = (inp.population / 5).coerceIn(4, 80)
+        var placed = 0
+        var step = 3
+        val mainRoads = (0 until roads.size).toList()
+        outer@ while (placed < homes && step < 60) {
+            for (ri in mainRoads) {
+                val r = roads[ri]
+                if (step >= r.tiles.size) continue
+                val t = r.tiles[step]
+                val side = if ((step / 2) % 2 == 0) 1 else -1
+                // Perpendicular offset from the road direction.
+                val nxt = r.tiles[min(step + 1, r.tiles.size - 1)]
+                val horiz = abs(nxt % w - t % w) > 0
+                val hx = t % w + if (horiz) 0 else side * 2
+                val hy = t / w + if (horiz) side * 2 else 0
+                val hsh = Hash.unit(map.seed, placed, 77)
+                val tier = if (hsh < upgradeShare || topTier == 0) topTier else topTier - 1
+                val tierK = if (tier == 5 && hsh > 0.12f) 4 else tier // garden towers stay rare
+                val fw = 2
+                val fh = 2
+                if (free(hx - 1, hy - 1, fw, fh)) {
+                    occupy(hx - 1, hy - 1, fw, fh)
+                    structures += Structure(
+                        homeKinds[tierK], (hx - 1) * TILE_PX + fw * TILE_PX / 2, (hy - 1 + fh) * TILE_PX, homeNames[tierK],
+                        "Home of a household of the people", road = ri, roadPos = step, variant = placed,
+                    )
+                    placed++
+                    if (placed >= homes) break@outer
+                }
+            }
+            step += 2
+        }
+
+        // 8. Civic Planners and Architects beautify the town: parks, fountains, gardens, boulevards.
+        val parks = if (has("CIVIC_PLANNING")) (inp.civicPlanners / 3 + inp.civicLevel / 150 + inp.years / 15).coerceIn(1, 14) else if (has("GATHERINGS")) 1 else 0
+        for (i in 0 until parks) {
+            val a = Math.toRadians(30.0 + i * 137.5)
+            val r = 12 + (i * 7) % 22
+            val px = cx + (r * cos(a)).toInt()
+            val py = cy + (r * 1.15 * sin(a)).toInt()
+            val p = spot(px, py, 4, 4, 8) ?: continue
+            occupy(p.first, p.second, 4, 4)
+            grounds += Ground(GroundKind.PARK_LAWN, p.first, p.second, p.first + 3, p.second + 3)
+            val (road, pos) = nearestRoad(p.first + 2, p.second + 2)
+            val center = (p.first * TILE_PX + 8) to ((p.second + 2) * TILE_PX + 4)
+            val fountain = has("MASONRY") && i % 2 == 0
+            structures += Structure(
+                if (fountain) Kind.FOUNTAIN else Kind.PARK, center.first, center.second,
+                if (fountain) "Fountain Park" else "Park", "Laid out by Civic Planners for the people's rest", road = road, roadPos = pos,
+            )
+            structures += Structure(Kind.TREE, p.first * TILE_PX + 2, p.second * TILE_PX + 6, "Park tree", variant = i)
+            structures += Structure(Kind.TREE, p.first * TILE_PX + 14, (p.second + 3) * TILE_PX + 2, "Park tree", variant = i + 1)
+            structures += Structure(Kind.BENCH, p.first * TILE_PX + 13, p.second * TILE_PX + 5, "Bench")
+            if (!minimalist && has("ARCHITECTURE") && i % 3 == 1) {
+                structures += Structure(Kind.STATUE, p.first * TILE_PX + 4, (p.second + 4) * TILE_PX - 1, "Statue", "Monumental taste: a hero of the people in stone")
+            }
+        }
+        val gardens = if (has("CIVIC_PLANNING")) inp.architects + parks else 0
+        for (i in 0 until min(gardens, 24)) {
+            val h0 = houses().getOrNull((i * 5) % max(1, houses().size)) ?: break
+            put(Kind.FLOWERS, h0.x / TILE_PX + 2, h0.y / TILE_PX, 1, 1, "Garden", "Planted by Architects and Civic Planners", maxR = 3)
+        }
+        // Tree-lined boulevards once planners and architecture exist.
+        val boulevards = has("CIVIC_PLANNING") && has("ARCHITECTURE") && inp.civicPlanners > 0
+        // Streetlights and power lines with electricity; conduits with networks.
+        val lights = has("ELECTRICITY")
+        val poles = has("ELECTRIC_GRID") || has("ELECTRICITY")
+        roads.forEachIndexed { ri, r ->
+            var lastPole: Structure? = null
+            for (i in 4 until r.tiles.size step 3) {
+                val t = r.tiles[i]
+                val nxt = r.tiles[min(i + 1, r.tiles.size - 1)]
+                val horiz = abs(nxt % w - t % w) > 0
+                val ox = if (horiz) 0 else 1
+                val oy = if (horiz) 1 else 0
+                val x = t % w
+                val y = t / w
+                if (boulevards && i % 3 == 1 && i < 34 && free(x - ox, y - oy, 1, 1)) {
+                    occupy(x - ox, y - oy, 1, 1)
+                    structures += Structure(Kind.TREE, (x - ox) * TILE_PX + 2, (y - oy) * TILE_PX + 4, "Boulevard tree", "Civic Planners line the roads with trees", variant = i)
+                }
+                if (lights && i % 6 == 4 && i < 40 && free(x + ox, y + oy, 1, 1)) {
+                    occupy(x + ox, y + oy, 1, 1)
+                    structures += Structure(Kind.STREETLIGHT, (x + ox) * TILE_PX + 2, (y + oy) * TILE_PX + 4, "Streetlight", "From Electricity (Era 3)")
+                }
+                if (poles && i % 6 == 1 && free(x - ox * 2, y - oy * 2, 1, 1)) {
+                    occupy(x - ox * 2, y - oy * 2, 1, 1)
+                    val pole = Structure(Kind.POWER_POLE, (x - ox * 2) * TILE_PX + 2, (y - oy * 2) * TILE_PX + 4, "Power line", "From ${if (has("ELECTRIC_GRID")) "Electric Grid" else "Electricity"} (Era 3)")
+                    structures += pole
+                    lastPole?.let { wires += listOf(it.x.toFloat(), it.y - 7f, pole.x.toFloat(), pole.y - 7f) }
+                    lastPole = pole
+                }
+            }
+        }
+        val conduits = if (has("COMPUTER_NETWORKS")) districtRoad.values.filter { it >= 0 } else emptyList()
+
+        // Grand arch on the main road for a Monumental people.
+        if (!minimalist && has("ARCHITECTURE")) {
+            roads.firstOrNull()?.let { r -> if (r.tiles.size > 8) { val t = r.tiles[7]; structures += Structure(Kind.ARCH, (t % w) * TILE_PX + 2, (t / w) * TILE_PX + 6, "Grand Arch", "Monumental taste: a gateway for the Creator's people", road = 0, roadPos = 7) } }
+        }
+
+        // Wild trees scatter the forests (drawn as sprites so the canopy overlaps).
+        for (y in 0 until h step 3) for (x in 0 until w step 3) {
+            if (map[x, y] != Tile.FOREST || used[y * w + x] || roadTile[y * w + x]) continue
+            if (Hash.unit(map.seed, x, y) < 0.55f) structures += Structure(Kind.TREE, x * TILE_PX + 2 + (Hash.unit(map.seed, y, x) * 4).toInt(), y * TILE_PX + 4, "Forest", variant = x * 31 + y)
+        }
+
+        return Town(map, inp, roads, roadType, woodenBridges, structures.sortedBy { it.y }, grounds, wires.toFloatArray(), conduits, districtAt, districtRoad)
+    }
+
+    private fun houses() = structures.filter { it.kind.ordinal <= Kind.ECO_TOWER.ordinal }
+
+    /** The last open land before the sea, heading out from the centre at [angle] turns. */
+    private fun coastSpot(turns: Double): Pair<Int, Int> {
+        val a = turns * 2 * Math.PI
+        var last = cx to cy
+        for (r in 0 until 120) {
+            val x = cx + (r * cos(a)).toInt()
+            val y = cy + (r * 1.2 * sin(a)).toInt()
+            if (!map.inside(x, y)) break
+            if (map[x, y] == Tile.SHALLOW || map[x, y] == Tile.DEEP) break
+            if (free(x - 2, y - 2, 5, 4)) last = x to y
+        }
+        return last
+    }
+
+    private fun waterwheel(near: Pair<Int, Int>) {
+        var best: Pair<Int, Int>? = null
+        var bestD = Int.MAX_VALUE
+        for (y in 0 until h) for (x in 0 until w) {
+            if (map[x, y] != Tile.RIVER || roadTile[y * w + x]) continue
+            if (!buildable(x - 1, y) && !buildable(x + 1, y)) continue
+            val d = abs(x - near.first) + abs(y - near.second)
+            if (d < bestD) { bestD = d; best = x to y }
+        }
+        val (x, y) = best ?: return
+        if (bestD > 60) return
+        structures += Structure(Kind.WATERWHEEL, x * TILE_PX + 2, (y + 1) * TILE_PX, "Waterwheel", "From Mechanics (Era 2)")
+    }
+
+    companion object {
+        fun angleOf(dx: Int, dy: Int) = atan2(dy.toDouble(), dx.toDouble())
+    }
+}

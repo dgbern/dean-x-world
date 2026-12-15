@@ -23,6 +23,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import com.deanxworld.domain.model.ArtifactStatus
+import com.deanxworld.domain.model.CommandIntent
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -43,6 +47,8 @@ data class MainUiState(
     val openCommandId: Long? = null,
     val openArtifacts: List<Artifact> = emptyList(),
     val notice: String? = null,
+    // Phase 5: decreed buildings shown on the island under their work's title (projectId -> title).
+    val landmarkNames: Map<Long, String> = emptyMap(),
 )
 
 /** Drives the whole app: offline catch-up on start, live ticks, the digest, decrees and finished works. */
@@ -62,6 +68,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         if (id == null) flowOf(emptyList()) else container.commandRepository.observeArtifacts(id)
     }
 
+    private val landmarkNames = container.commandRepository.observeRecent(COMMAND_LIMIT).map { cmds ->
+        cmds.filter { it.intent == CommandIntent.BUILD && it.artifactStatus == ArtifactStatus.READY && it.projectId != null }
+            .mapNotNull { c -> container.commandRepository.artifacts(c.id).lastOrNull()?.let { c.projectId!! to it.title } }
+            .toMap()
+    }.distinctUntilChanged()
+
     val uiState: StateFlow<MainUiState> = combine(
         combine(container.world, digest, reply, sending, notice) { w, d, r, s, n ->
             MainUiState(w, digest = d, lastReply = r, sending = s, notice = n)
@@ -69,9 +81,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         container.worldRepository.observeRecentEvents(CHRONICLE_LIMIT),
         container.commandRepository.observeRecent(COMMAND_LIMIT),
         container.commandRepository.observePreferences(),
-        combine(openCommand, openArtifacts) { id, a -> id to a },
+        combine(openCommand, openArtifacts, landmarkNames) { id, a, n -> Triple(id, a, n) },
     ) { base, events, commands, prefs, open ->
-        base.copy(events = events, commands = commands, preferences = prefs, openCommandId = open.first, openArtifacts = open.second)
+        base.copy(
+            events = events, commands = commands, preferences = prefs,
+            openCommandId = open.first, openArtifacts = open.second, landmarkNames = open.third,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 
     /** While the app is in the foreground: catch up once, show the digest, then tick live. */
