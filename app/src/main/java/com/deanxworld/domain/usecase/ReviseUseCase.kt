@@ -57,7 +57,7 @@ class ReviseUseCase(private val session: WorldSession) {
                 worldTimeMs = now, type = SimEventType.COMMAND_ISSUED, refId = id.toString(),
                 message = "Revision of \"${parent.subject}\" decreed: \"$critique\"",
             ),
-            advanced.trials,
+            advanced.trials, advanced.retired,
         )
         return Result(command.copy(id = id), advanced.snapshot)
     }

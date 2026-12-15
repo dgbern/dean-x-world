@@ -38,6 +38,7 @@ interface CitizenDao {
     @Query("SELECT * FROM citizen ORDER BY id") suspend fun getAll(): List<CitizenEntity>
     @Upsert suspend fun upsertAll(items: List<CitizenEntity>)
     @Query("DELETE FROM citizen") suspend fun deleteAll()
+    @Query("DELETE FROM citizen WHERE id IN (:ids)") suspend fun deleteIds(ids: List<Long>)
 }
 
 @Dao
@@ -137,4 +138,35 @@ interface BuildingRemodelDao {
     @Query("SELECT * FROM building_remodel ORDER BY id") suspend fun all(): List<com.deanxworld.data.db.entity.BuildingRemodelEntity>
     @Query("SELECT * FROM building_remodel ORDER BY id") fun observeAll(): Flow<List<com.deanxworld.data.db.entity.BuildingRemodelEntity>>
     @Query("DELETE FROM building_remodel") suspend fun deleteAll()
+}
+
+/** Phase 6A: government, civic works, policies and Institutional Memory. */
+@Dao
+interface CivicDao {
+    @Query("SELECT * FROM government WHERE id = 1") suspend fun government(): com.deanxworld.data.db.entity.GovernmentEntity?
+    @Upsert suspend fun upsertGovernment(item: com.deanxworld.data.db.entity.GovernmentEntity)
+    @Query("DELETE FROM government") suspend fun deleteGovernment()
+    @Query("SELECT * FROM civic_work ORDER BY proposedAtWorldMs, `key`") suspend fun works(): List<com.deanxworld.data.db.entity.CivicWorkEntity>
+    @Upsert suspend fun upsertWorks(items: List<com.deanxworld.data.db.entity.CivicWorkEntity>)
+    @Query("SELECT * FROM policy ORDER BY passedAtWorldMs") suspend fun policies(): List<com.deanxworld.data.db.entity.PolicyEntity>
+    @Upsert suspend fun upsertPolicies(items: List<com.deanxworld.data.db.entity.PolicyEntity>)
+    @Query("SELECT * FROM lesson ORDER BY techId, cause") suspend fun lessons(): List<com.deanxworld.data.db.entity.LessonEntity>
+    @Upsert suspend fun upsertLessons(items: List<com.deanxworld.data.db.entity.LessonEntity>)
+    @Query("DELETE FROM civic_work") suspend fun deleteWorks()
+    @Query("DELETE FROM policy") suspend fun deletePolicies()
+    @Query("DELETE FROM lesson") suspend fun deleteLessons()
+}
+
+/** Phase 6A: the Hall of Elders, read a page at a time. */
+@Dao
+interface ElderDao {
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE) suspend fun insertAll(items: List<com.deanxworld.data.db.entity.ElderEntity>)
+    @Query("SELECT * FROM elder ORDER BY retiredAtWorldMs DESC, id DESC LIMIT :limit OFFSET :offset")
+    suspend fun page(limit: Int, offset: Int): List<com.deanxworld.data.db.entity.ElderEntity>
+    @Query("SELECT * FROM elder ORDER BY level DESC, retiredAtWorldMs DESC LIMIT :limit")
+    suspend fun notable(limit: Int): List<com.deanxworld.data.db.entity.ElderEntity>
+    @Query("SELECT * FROM elder WHERE id = :id") suspend fun byId(id: Long): com.deanxworld.data.db.entity.ElderEntity?
+    @Query("SELECT COUNT(*) FROM elder") suspend fun count(): Int
+    @Query("SELECT COUNT(*) FROM elder") fun observeCount(): Flow<Int>
+    @Query("DELETE FROM elder") suspend fun deleteAll()
 }

@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
                     onRevise = viewModel::revise,
                     onForgetPreference = viewModel::forgetPreference,
                     onDismissNotice = viewModel::dismissNotice,
+                    loadElders = viewModel::elders,
+                    countElders = viewModel::elderCount,
                     debugContent = { modifier ->
                         val debug by debugViewModel.uiState.collectAsStateWithLifecycle()
                         DebugScreen(

@@ -39,6 +39,8 @@ enum class Kind {
     TREE, PARK, FOUNTAIN, FLOWERS, BENCH, STATUE, OBELISK, ARCH, ZEN_STONE,
     // The Creator's decrees.
     LANDMARK, SITE,
+    // Phase 6A: civic life.
+    HARBOR, MUSEUM, SEAT,
     // Infrastructure you can tap.
     BRIDGE,
 }
@@ -69,7 +71,24 @@ data class Structure(
     /** A remodel in progress: its project and target motif. */
     val remodelProjectId: Long? = null,
     val remodelMotif: com.deanxworld.domain.model.Motif? = null,
+    /** Phase 6A: the civic work this belongs to (a CivicKey name), or LIBRARY for the Knowledge Archive. */
+    val civicKey: String? = null,
+    /** Phase 6A: protected by the Heritage Zone. */
+    val heritage: Boolean = false,
 )
+
+/** Phase 6A: civic life as the island needs it (coarse: changes only when a work starts or opens). */
+data class CivicTown(
+    val works: List<Work> = emptyList(),
+    val form: com.deanxworld.domain.model.GovernmentForm? = null,
+    val leader: String? = null,
+    val lessons: Int = 0,
+) {
+    data class Work(val key: com.deanxworld.domain.model.CivicKey, val name: String, val established: Boolean, val projectId: Long?, val proposedAtWorldMs: Long)
+
+    fun work(k: com.deanxworld.domain.model.CivicKey) = works.firstOrNull { it.key == k }
+    fun established(k: com.deanxworld.domain.model.CivicKey) = work(k)?.established == true
+}
 
 /** Phase 5.2: how one building has been remodeled, for [TownInputs]. */
 data class RemodelLook(
@@ -109,6 +128,8 @@ data class TownInputs(
     val beautifyProjectId: Long? = null,
     /** Phase 5.2: remodels by building key. */
     val remodels: Map<String, RemodelLook> = emptyMap(),
+    /** Phase 6A: towns, the seat of government, the library and the heritage zone. */
+    val civic: CivicTown = CivicTown(),
 ) {
     data class Decreed(val projectId: Long, val title: String, val builtAtWorldMs: Long?, val styleFlavor: String?)
 
@@ -165,6 +186,14 @@ data class TownInputs(
                 beautyTier = beautify.count { it.status == ProjectStatus.COMPLETED }.coerceAtMost(MAX_BEAUTY),
                 beautifyProjectId = beautify.firstOrNull { it.status == ProjectStatus.ACTIVE }?.id,
                 remodels = looks,
+                civic = CivicTown(
+                    works = s.civic.works.map {
+                        CivicTown.Work(it.key, it.name, it.status == com.deanxworld.domain.model.CivicStatus.ESTABLISHED, it.projectId, it.proposedAtWorldMs)
+                    },
+                    form = s.civic.government?.form,
+                    leader = s.civic.government?.let { com.deanxworld.domain.engine.Governance.leaderLine(it) },
+                    lessons = s.civic.lessons.sumOf { it.failures } / 5 * 5,
+                ),
             )
         }
     }
@@ -184,6 +213,8 @@ class Town(
     val conduitRoads: List<Int>,
     val districtAt: Map<District, Pair<Int, Int>>,
     val districtRoad: Map<District, Int>,
+    /** Phase 6A: where each civic town stands (tile), by CivicKey. */
+    val zones: Map<com.deanxworld.domain.model.CivicKey, Pair<Int, Int>> = emptyMap(),
 ) {
     val houses = structures.filter { it.kind.ordinal <= Kind.ECO_TOWER.ordinal }
     val parks = structures.filter { it.kind == Kind.PARK || it.kind == Kind.FOUNTAIN || it.kind == Kind.LANDMARK || it.kind == Kind.STATUE }
@@ -294,7 +325,7 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
     }
 
     /** Cheapest walkable route (A*); rivers are crossed by bridges, the sea never. */
-    private fun route(from: Int, to: Int): IntArray? {
+    private fun route(from: Int, to: Int, riverCost: Float = 6f): IntArray? {
         val g = FloatArray(w * h) { Float.MAX_VALUE }
         val prev = IntArray(w * h) { -1 }
         val open = PriorityQueue<Long>(compareBy { (it ushr 32).toInt().let { f -> Float.fromBits(f) } })
@@ -317,7 +348,7 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
                 val n = ny * w + nx
                 val step = when {
                     roadTile[n] -> 0.4f // share existing roads
-                    t == Tile.RIVER -> 6f
+                    t == Tile.RIVER -> riverCost
                     t == Tile.HILL -> 4f
                     t == Tile.FOREST -> 2f
                     else -> 1f
@@ -337,8 +368,8 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
         return path.reversed().toIntArray()
     }
 
-    private fun addRoad(tx: Int, ty: Int, to: String): Int {
-        val path = route(cy * w + cx, ty * w + tx) ?: return -1
+    private fun addRoad(tx: Int, ty: Int, to: String, riverCost: Float = 6f): Int {
+        val path = route(cy * w + cx, ty * w + tx, riverCost) ?: return -1
         for (t in path) roadTile[t] = true
         roads += Road(path, to)
         return roads.lastIndex
@@ -441,8 +472,17 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
         }
         run {
             val (x, y) = at(District.ARCHIVE)
-            if (has("ARCHIVES")) put(Kind.LIBRARY, x, y, 4, 3, "Great Library", "The Knowledge Archive", variant = if (has("PRINTING")) 1 else 0, district = District.ARCHIVE)
+            // Phase 6A: the Knowledge Archive evolves in place into the Grand Library; it is never duplicated.
+            val grand = inp.civic.work(com.deanxworld.domain.model.CivicKey.GRAND_LIBRARY)
+            val (title, detail) = when {
+                grand?.established == true -> "Grand Library" to "Institutional Memory: the people's breakthroughs, works and lessons from failure"
+                grand != null -> "Great Library" to "Expanding into the Grand Library"
+                else -> "Great Library" to "The Knowledge Archive"
+            }
+            if (has("ARCHIVES") || grand?.established == true) put(Kind.LIBRARY, x, y, 4, 3, title, detail, variant = if (has("PRINTING") || grand?.established == true) 1 else 0, district = District.ARCHIVE)
+                ?.let { lib -> structures[structures.lastIndex] = lib.copy(civicKey = "LIBRARY", projectId = grand?.takeIf { !it.established }?.projectId) }
             else put(Kind.CAIRN, x, y, 2, 2, "Memory Cairn", "Stories kept by the Observers", district = District.ARCHIVE)
+                ?.let { c -> structures[structures.lastIndex] = c.copy(civicKey = "LIBRARY") }
         }
         run {
             val (x, y) = at(District.MAKER_YARDS)
@@ -501,6 +541,7 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
             )
         }
 
+        val heritage = inp.civic.established(com.deanxworld.domain.model.CivicKey.HERITAGE_ZONE)
         // 7. Homes along the roads, upgraded as the people grow.
         val tiers = listOf(
             true, inp.era >= 1 || has("SHELTER") && has("MASONRY"), has("MASONRY") && has("ARCHITECTURE"),
@@ -532,9 +573,14 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
                 val fh = 2
                 if (free(hx - 1, hy - 1, fw, fh)) {
                     occupy(hx - 1, hy - 1, fw, fh)
+                    // Phase 6A: the Heritage Zone keeps the first home exactly as the first people built it.
+                    val keep = placed == 0 && heritage
                     structures += Structure(
-                        homeKinds[tierK], (hx - 1) * TILE_PX + fw * TILE_PX / 2, (hy - 1 + fh) * TILE_PX, homeNames[tierK],
-                        "Home of a household of the people", road = ri, roadPos = step, variant = placed,
+                        if (keep) Kind.HUT else homeKinds[tierK], (hx - 1) * TILE_PX + fw * TILE_PX / 2, (hy - 1 + fh) * TILE_PX,
+                        if (keep) "Heritage Hut" else homeNames[tierK],
+                        if (keep) "The oldest home on the island, protected in the Heritage Zone" else "Home of a household of the people",
+                        road = ri, roadPos = step, variant = placed, heritage = keep,
+                        civicKey = if (keep) "HERITAGE_ZONE" else null,
                     )
                     placed++
                     if (placed >= homes) break@outer
@@ -634,6 +680,10 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
             if (Hash.unit(map.seed, x, y) < 0.55f) structures += Structure(Kind.TREE, x * TILE_PX + 2 + (Hash.unit(map.seed, y, x) * 4).toInt(), y * TILE_PX + 4, "Forest", variant = x * 31 + y)
         }
 
+        // 9. Phase 6A: towns and civic buildings. They come after everything else, so nothing that
+        // stood before ever moves; forest trees make way for them.
+        val zones = civicTowns(districtAt.values.toList() + ringAt, topTier, homeKinds, homeNames, heritage)
+
         // Bridges: each run of road over a river becomes one tappable bridge.
         val seenBridge = HashSet<Int>()
         for ((ri, r) in roads.withIndex()) {
@@ -655,10 +705,182 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
             }
         }
         tagRemodels()
-        return Town(map, inp, roads, roadType, woodenBridges, structures.sortedBy { it.y }, grounds, wires.toFloatArray(), conduits, districtAt, districtRoad)
+        return Town(map, inp, roads, roadType, woodenBridges, structures.sortedBy { it.y }, grounds, wires.toFloatArray(), conduits, districtAt, districtRoad, zones)
     }
 
     private fun houses() = structures.filter { it.kind.ordinal <= Kind.ECO_TOWER.ordinal }
+
+    /** Phase 6A: lays out each civic work in the order the people proposed it, so earlier towns never move. */
+    private fun civicTowns(
+        avoid: List<Pair<Int, Int>>, topTier: Int, homeKinds: Array<Kind>, homeNames: Array<String>, heritage: Boolean,
+    ): Map<com.deanxworld.domain.model.CivicKey, Pair<Int, Int>> {
+        val civic = inp.civic
+        val zones = LinkedHashMap<com.deanxworld.domain.model.CivicKey, Pair<Int, Int>>()
+        if (civic.works.isEmpty()) return zones
+        val firstCivic = structures.size
+        val taken = ArrayList(avoid)
+        for (wk in civic.works.sortedWith(compareBy({ it.proposedAtWorldMs }, { it.key.ordinal }))) {
+            val rising = !wk.established
+            fun homes(at: Pair<Int, Int>, n: Int, label: String) {
+                if (rising) return
+                var k = 0
+                for (i in 0 until n * 3) {
+                    if (k >= n) break
+                    val a = Math.toRadians(20.0 + i * 47.0)
+                    val r = 5 + (i % 3) * 2
+                    val tier = (topTier - (i % 4 / 3)).coerceAtLeast(0)
+                    val tk = if (tier == 5 && i % 5 != 0) 4 else tier
+                    put(homeKinds[tk], at.first + (r * cos(a)).toInt(), at.second + (r * sin(a)).toInt(), 2, 2, homeNames[tk], "A home in $label", variant = 700 + i, maxR = 3)
+                        ?.let { k++ }
+                }
+            }
+            when (wk.key) {
+                com.deanxworld.domain.model.CivicKey.GRAND_LIBRARY -> {} // evolves the Knowledge Archive in place
+                com.deanxworld.domain.model.CivicKey.HERITAGE_ZONE -> {
+                    // The museum stands by the oldest windmill; the first monument and stones are protected.
+                    val mill = structures.indexOfFirst { it.kind == Kind.WINDMILL }
+                    val near = if (mill >= 0) structures[mill].x / TILE_PX to structures[mill].y / TILE_PX else cx + 12 to cy + 10
+                    put(Kind.MUSEUM, near.first + 5, near.second, 5, 4, "National Museum", "Keeps the tools, scrolls and stories of every era",
+                        projectId = wk.projectId, scaffold = rising, maxR = 16, pad = 1)?.let { m ->
+                        structures[structures.lastIndex] = m.copy(civicKey = wk.key.name)
+                        zones[wk.key] = m.x / TILE_PX to m.y / TILE_PX
+                        if (!rising) {
+                            put(Kind.STANDING_STONES, m.x / TILE_PX - 5, m.y / TILE_PX + 2, 3, 2, "The First Stones", "Raised in the Primordial era, kept by the Heritage Zone", maxR = 6)
+                                ?.let { st -> structures[structures.lastIndex] = st.copy(heritage = true, civicKey = wk.key.name) }
+                        }
+                    }
+                    if (!rising) {
+                        if (mill >= 0) structures[mill] = structures[mill].copy(title = "Heritage Windmill", detail = "The first windmill, protected in the Heritage Zone", heritage = true, civicKey = wk.key.name)
+                        val first = structures.withIndex().filter { it.value.kind == Kind.LANDMARK }.minByOrNull { it.value.projectId ?: Long.MAX_VALUE }
+                            ?: structures.withIndex().firstOrNull { it.value.kind == Kind.OBELISK }
+                        first?.let { (i, lm) -> structures[i] = lm.copy(heritage = true) }
+                    }
+                }
+                else -> {
+                    val at = zoneFor(wk.key, taken) ?: continue
+                    taken += at
+                    zones[wk.key] = at
+                    // Phase 6A: modern engineers bridge the river rather than walk around it.
+                    addRoad(at.first, at.second, wk.name, riverCost = CIVIC_RIVER_COST)
+                    val (x, y) = at
+                    when (wk.key) {
+                        com.deanxworld.domain.model.CivicKey.PORT_TOWN -> {
+                            val pier = shoreNear(x, y)
+                            if (pier != null) put(Kind.HARBOR, pier.first, pier.second, 5, 3, "Harbor", "Fishing boats and trade for Port Town", projectId = wk.projectId, scaffold = rising, maxR = 4)
+                                ?.let { structures[structures.lastIndex] = it.copy(civicKey = wk.key.name) }
+                            if (!rising) grounds += Ground(GroundKind.PLAZA, x - 3, y - 2, x + 3, y + 2)
+                            homes(at, 7, "Port Town")
+                        }
+                        com.deanxworld.domain.model.CivicKey.TECH_DISTRICT -> {
+                            put(Kind.UNIVERSITY, x, y, 4, 3, "Tech University", "Where the island's engineers and scholars train", projectId = wk.projectId, scaffold = rising, maxR = 6)
+                                ?.let { structures[structures.lastIndex] = it.copy(civicKey = wk.key.name) }
+                            if (!rising) {
+                                put(Kind.LAB, x + 6, y + 1, 4, 3, "Innovation Lab", "Prototypes are designed here", maxR = 6)
+                                for (i in 0 until 3) put(Kind.SERVER_TOWER, x - 5 + i * 2, y + 5, 1, 1, "Data center", "The district's computers", maxR = 3)
+                            }
+                            homes(at, 5, "the Tech & University District")
+                        }
+                        com.deanxworld.domain.model.CivicKey.RESIDENTIAL_PARKS -> {
+                            if (!rising) {
+                                val p = spot(x, y, 6, 5, 6)
+                                if (p != null) {
+                                    occupy(p.first, p.second, 6, 5)
+                                    grounds += Ground(GroundKind.PARK_LAWN, p.first, p.second, p.first + 5, p.second + 4)
+                                    val (road, pos) = nearestRoad(p.first + 3, p.second + 2)
+                                    structures += Structure(Kind.FOUNTAIN, p.first * TILE_PX + 12, (p.second + 3) * TILE_PX, "Commons Fountain", "The heart of the Residential & Parks District", road = road, roadPos = pos, civicKey = wk.key.name)
+                                    structures += Structure(Kind.TREE, p.first * TILE_PX + 3, p.second * TILE_PX + 6, "Park tree", variant = 900)
+                                    structures += Structure(Kind.TREE, (p.first + 5) * TILE_PX, (p.second + 4) * TILE_PX, "Park tree", variant = 901)
+                                    structures += Structure(Kind.BENCH, p.first * TILE_PX + 18, p.second * TILE_PX + 5, "Bench")
+                                }
+                            } else {
+                                put(Kind.FOUNTAIN, x, y, 2, 2, "Commons Fountain", "Civic Planners are laying out homes and parks", projectId = wk.projectId, scaffold = true, maxR = 6)
+                                    ?.let { structures[structures.lastIndex] = it.copy(civicKey = wk.key.name) }
+                            }
+                            homes(at, 10, "the Residential & Parks District")
+                        }
+                        com.deanxworld.domain.model.CivicKey.CAPITOL -> {
+                            val form = civic.form
+                            put(Kind.SEAT, x, y, 5, 4, form?.seat ?: wk.name, "The Seat of Government" + (civic.leader?.let { " · $it presides" } ?: ""),
+                                projectId = wk.projectId, scaffold = rising, maxR = 6, pad = 1)?.let { st ->
+                                structures[structures.lastIndex] = st.copy(motif = form?.motif, tier = 2, civicKey = wk.key.name)
+                            }
+                            if (!rising) {
+                                grounds += Ground(GroundKind.PLAZA, x - 5, y + 2, x + 5, y + 5)
+                                if (form == com.deanxworld.domain.model.GovernmentForm.MONARCHY) {
+                                    put(Kind.STATUE, x - 5, y + 1, 1, 1, "Royal statue", "The Crown's founders in stone", maxR = 2)
+                                    put(Kind.STATUE, x + 5, y + 1, 1, 1, "Royal statue", "The Crown's founders in stone", maxR = 2)
+                                } else {
+                                    put(Kind.FLOWERS, x - 4, y + 1, 1, 1, "Capitol garden", maxR = 2)
+                                    put(Kind.FLOWERS, x + 4, y + 1, 1, 1, "Capitol garden", maxR = 2)
+                                }
+                            }
+                            homes(at, 3, "the Capitol District")
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }
+        // Forest trees make way for the new towns and their roads.
+        val keep = structures.filterIndexed { i, st ->
+            i >= firstCivic || st.kind != Kind.TREE || st.title != "Forest" ||
+                (st.x / TILE_PX).let { tx -> (st.y / TILE_PX).let { ty -> !map.inside(tx, ty) || (!used[ty * w + tx] && !roadTile[ty * w + tx]) } }
+        }
+        structures.clear(); structures.addAll(keep)
+        return zones
+    }
+
+    /** Open land for a new town: away from the old districts, ports by the sea, the tech district across a river. */
+    private fun zoneFor(key: com.deanxworld.domain.model.CivicKey, taken: List<Pair<Int, Int>>): Pair<Int, Int>? {
+        val cands = ArrayList<Pair<Int, Int>>()
+        for (y in 6 until h - 6 step 3) for (x in 6 until w - 6 step 3) {
+            val d = kotlin.math.hypot((x - cx).toDouble(), (y - cy) / 1.2)
+            if (d < 22 || d > 72) continue
+            if (taken.any { abs(it.first - x) + abs(it.second - y) < 18 }) continue
+            if (!free(x - 4, y - 3, 9, 7)) continue
+            cands += x to y
+        }
+        if (cands.isEmpty()) return null
+        fun dist(p: Pair<Int, Int>) = abs(p.first - cx) + abs(p.second - cy)
+        return when (key) {
+            com.deanxworld.domain.model.CivicKey.PORT_TOWN ->
+                cands.filter { (x, y) -> seaWithin(x, y, 8) }.minByOrNull(::dist) ?: cands.maxByOrNull(::dist)
+            com.deanxworld.domain.model.CivicKey.TECH_DISTRICT ->
+                // The nearest spot whose road really has to bridge the river.
+                cands.filter { (x, y) -> crossesRiver(x, y) }.sortedBy(::dist).take(12).firstOrNull { (x, y) ->
+                    route(cy * w + cx, y * w + x, CIVIC_RIVER_COST)?.any { t -> map[t % w, t / w] == Tile.RIVER } == true
+                } ?: cands.minByOrNull(::dist)
+            else -> cands.minByOrNull(::dist)
+        }
+    }
+
+    private fun seaWithin(x: Int, y: Int, r: Int): Boolean {
+        for (dy in -r..r) for (dx in -r..r) if (map[x + dx, y + dy] == Tile.SHALLOW) return true
+        return false
+    }
+
+    /** Whether the way from the Sanctuary to (x, y) has to cross the river. */
+    private fun crossesRiver(x: Int, y: Int): Boolean {
+        val n = 2 * max(abs(x - cx), abs(y - cy))
+        for (i in 1 until n) {
+            val tx = cx + (x - cx) * i / n
+            val ty = cy + (y - cy) * i / n
+            // Rivers are one tile wide and may run diagonally: look at the 4-neighbourhood too.
+            if (map[tx, ty] == Tile.RIVER || map[tx + 1, ty] == Tile.RIVER || map[tx, ty + 1] == Tile.RIVER) return true
+        }
+        return false
+    }
+
+    /** Sand by the water near (x, y), for a harbor. */
+    private fun shoreNear(x: Int, y: Int): Pair<Int, Int>? {
+        for (r in 0..10) for (dy in -r..r) for (dx in -r..r) {
+            if (max(abs(dx), abs(dy)) != r) continue
+            val tx = x + dx
+            val ty = y + dy
+            if (map[tx, ty] == Tile.SAND && (map[tx, ty + 1] == Tile.SHALLOW || map[tx + 1, ty] == Tile.SHALLOW || map[tx - 1, ty] == Tile.SHALLOW)) return tx to ty
+        }
+        return null
+    }
 
     /** The last open land before the sea, heading out from the centre at [angle] turns. */
     private fun coastSpot(turns: Double): Pair<Int, Int> {
@@ -689,6 +911,8 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
     }
 
     companion object {
+        /** Phase 6A: modern engineers would rather bridge a river than walk around it. */
+        const val CIVIC_RIVER_COST = 1.5f
         fun angleOf(dx: Int, dy: Int) = atan2(dy.toDouble(), dx.toDouble())
     }
 }

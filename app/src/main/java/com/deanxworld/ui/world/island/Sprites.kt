@@ -435,6 +435,34 @@ object Sprites {
         "SSS",
         "SSS",
     )
+    // Phase 6A: Port Town's harbor and the National Museum.
+    val HARBOR = Sprite.parse(
+        "..........p......",
+        ".........pp......",
+        "........ppp......",
+        ".......pppp......",
+        "..........W......",
+        "......eEEEEEEe...",
+        ".......eEEEEe....",
+        "wwwwwwwwwwwwwwwww",
+        "WwWwWwWwWwWwWwWwW",
+        "W...W...W...W...W",
+    )
+    val MUSEUM = Sprite.parse(
+        "........ii........",
+        "........W.........",
+        "......oooooo......",
+        "....ooOOOOOOoo....",
+        "..ooOOOOOOOOOOoo..",
+        "OOOOOOOOOOOOOOOOOO",
+        "nnnnnnnnnnnnnnnnnn",
+        ".n.n.n.n..n.n.n.n.",
+        ".n.n.n.nEEn.n.n.n.",
+        ".n.n.n.nEEn.n.n.n.",
+        ".n.n.n.nkkn.n.n.n.",
+        "nnnnnnnnnnnnnnnnnn",
+        "SSSSSSSSSSSSSSSSSS",
+    )
     val ARCH = Sprite.parse(
         "...oooooooo...",
         "ssssssssssssss",
@@ -603,6 +631,9 @@ object SpriteFor {
         Kind.ARCH -> Sprites.ARCH
         Kind.ZEN_STONE -> Sprites.ZEN_STONES[s.variant and 1]
         Kind.LANDMARK, Kind.SITE -> landmark(s, monumental)
+        Kind.HARBOR -> Sprites.HARBOR
+        Kind.MUSEUM -> Sprites.MUSEUM
+        Kind.SEAT -> Motifs.sprite(com.deanxworld.domain.model.Motif.GRAND_HALL, 2, s.variant)
         Kind.PARK, Kind.MEGASTRUCTURE, Kind.BRIDGE -> null
     }
 }

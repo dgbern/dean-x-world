@@ -27,11 +27,11 @@ import com.deanxworld.domain.model.WorldState
 
 fun WorldStateEntity.toDomain() = WorldState(
     worldTimeMs, lastRealTimeMs, timeScale, rngSeed, rngState, currentEra, populationCap,
-    lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs,
+    lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs, citizenIdHigh,
 )
 fun WorldState.toEntity() = WorldStateEntity(
     1, worldTimeMs, lastRealTimeMs, timeScale, rngSeed, rngState, currentEra, populationCap,
-    lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs,
+    lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs, citizenIdHigh,
 )
 
 fun RoleEntity.toDomain() = Role(id, name, tier, parentRoleAId, parentRoleBId, createdAtWorldMs)
@@ -40,10 +40,42 @@ fun Role.toEntity() = RoleEntity(id, name, tier, parentRoleAId, parentRoleBId, c
 fun CitizenEntity.toDomain() = Citizen(
     id, name, roleId, skillLevel, skillXp, focusBandwidth, bornAtWorldMs, isSeed,
     methodStyle, scaleStyle, parentCitizenAId, parentCitizenBId,
+    surname, birthWorldMs, mentorId, mentorName, catchUpLevel,
 )
 fun Citizen.toEntity() = CitizenEntity(
     id, name, roleId, skillLevel, skillXp, focusBandwidth, bornAtWorldMs, isSeed,
     methodStyle, scaleStyle, parentCitizenAId, parentCitizenBId,
+    surname, birthWorldMs, mentorId, mentorName, catchUpLevel,
+)
+
+// ---- Phase 6A ----
+fun com.deanxworld.data.db.entity.GovernmentEntity.toDomain() = com.deanxworld.domain.model.Government(
+    com.deanxworld.domain.model.GovernmentForm.valueOf(form), leaderId, leaderName, formedAtWorldMs, formSinceWorldMs,
+    leaderSinceWorldMs, nextElectionWorldMs, lastPolicyWorldMs,
+)
+fun com.deanxworld.domain.model.Government.toEntity() = com.deanxworld.data.db.entity.GovernmentEntity(
+    1, form.name, leaderId, leaderName, formedAtWorldMs, formSinceWorldMs, leaderSinceWorldMs, nextElectionWorldMs, lastPolicyWorldMs,
+)
+fun com.deanxworld.data.db.entity.CivicWorkEntity.toDomain() = com.deanxworld.domain.model.CivicWork(
+    com.deanxworld.domain.model.CivicKey.valueOf(key), name, com.deanxworld.domain.model.CivicStatus.valueOf(status),
+    projectId, proposedAtWorldMs, establishedAtWorldMs,
+)
+fun com.deanxworld.domain.model.CivicWork.toEntity() = com.deanxworld.data.db.entity.CivicWorkEntity(
+    key.name, name, status.name, projectId, proposedAtWorldMs, establishedAtWorldMs,
+)
+fun com.deanxworld.data.db.entity.PolicyEntity.toDomain() = com.deanxworld.domain.model.Policy(
+    key, name, summary, com.deanxworld.domain.model.GovernmentForm.valueOf(form), passedAtWorldMs,
+)
+fun com.deanxworld.domain.model.Policy.toEntity() = com.deanxworld.data.db.entity.PolicyEntity(key, name, summary, form.name, passedAtWorldMs)
+fun com.deanxworld.data.db.entity.LessonEntity.toDomain() = com.deanxworld.domain.model.Lesson(
+    techId, com.deanxworld.domain.model.RootCause.valueOf(cause), failures, firstWorldMs, lastWorldMs,
+)
+fun com.deanxworld.domain.model.Lesson.toEntity() = com.deanxworld.data.db.entity.LessonEntity(techId, cause.name, failures, firstWorldMs, lastWorldMs)
+fun com.deanxworld.data.db.entity.ElderEntity.toDomain() = com.deanxworld.domain.model.Elder(
+    id, name, surname, roleId, level, birthWorldMs, retiredAtWorldMs, mentorId, mentorName, apprenticeId, apprenticeName, ledAs,
+)
+fun com.deanxworld.domain.model.Elder.toEntity() = com.deanxworld.data.db.entity.ElderEntity(
+    id, name, surname, roleId, level, birthWorldMs, retiredAtWorldMs, mentorId, mentorName, apprenticeId, apprenticeName, ledAs,
 )
 
 fun TechStateEntity.toDomain() = TechState(techId, status, unlockedAtWorldMs)

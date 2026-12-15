@@ -37,6 +37,9 @@ object SeedGenerator {
                 focusBandwidth = 1,
                 bornAtWorldMs = 0,
                 isSeed = true,
+                // Phase 6A: founding families of every adult age, so retirements come gradually.
+                surname = Families.forExisting(i + 1L),
+                birthWorldMs = -Families.staggeredAge(i + 1L) * com.deanxworld.domain.engine.TimeScale.YEAR_MS,
             )
         }
         val techStates = TechCatalog.nodes.map {

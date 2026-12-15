@@ -19,7 +19,17 @@ internal class TrialResolver(private val config: EngineConfig) {
     fun roll(s: SimState, p: MProject): Boolean {
         val node = TechCatalog.byId.getValue(p.base.techId!!)
         val team = s.team(p)
-        val b = math.breakdown(node, team, s.currentEra, p.retryBonusBp, s::roleHasCitizens)
+        val raw = math.breakdown(node, team, s.currentEra, p.retryBonusBp, s::roleHasCitizens)
+        // Phase 6A: Institutional Memory and policy, within a failure floor for genuinely novel prototypes.
+        val memoryBp = CivicPlanner.memoryBonusBp(
+            s.lessons.values, node, raw, s.currentEra, config.skillGapLevel,
+            s.established(com.deanxworld.domain.model.CivicKey.GRAND_LIBRARY), s.hasPolicy(CivicPlanner.OPEN_STACKS), s.hasPolicy(CivicPlanner.RESEARCH_GRANTS),
+        )
+        val novel = p.attempt == 1 && s.lessons.keys.none { it.first == node.id }
+        val b = if (memoryBp == 0) raw else {
+            val cap = if (novel) minOf(config.trialMaxBp, CivicPlanner.NOVEL_MAX_BP) else config.trialMaxBp
+            raw.copy(memoryBp = memoryBp, chanceBp = maxOf(raw.chanceBp, (raw.chanceBp + memoryBp).coerceAtMost(cap)))
+        }
         // Always draw, even when overridden, so the random sequence after this roll is unchanged.
         val roll = s.rng.nextInt(10_000)
         val succeeded = when (s.trialOverride) {
@@ -53,6 +63,11 @@ internal class TrialResolver(private val config: EngineConfig) {
             else -> Unit
         }
         s.trials.add(trial(s, p, b.chanceBp, roll, false, d.cause, d.missingRoleId))
+        // Phase 6A: the failure and its root cause go into Institutional Memory.
+        val k = node.id to d.cause
+        val old = s.lessons[k]
+        s.lessons[k] = old?.copy(failures = old.failures + 1, lastWorldMs = s.worldTimeMs)
+            ?: com.deanxworld.domain.model.Lesson(node.id, d.cause, 1, s.worldTimeMs, s.worldTimeMs)
         s.log(
             SimEventType.PROTOTYPE_FAILED, node.id,
             "${node.name} prototype ${p.attempt} ${failurePhrase(node.id)} (${pct(b.chanceBp)} odds). " +

@@ -23,13 +23,15 @@ internal class MCitizen(val base: Citizen) {
     val bandwidth get() = base.focusBandwidth
     var level = base.skillLevel
     var xp = base.skillXp
+    /** Phase 6A: an apprentice's catch-up target (0 = none). */
+    var catchUpLevel = base.catchUpLevel
     /** Ids of research or prototype projects this citizen is spending bandwidth on. */
     val research = ArrayList<Long>(1)
     var onArchive = false
 
     fun freeBandwidth() = bandwidth - research.size
     fun member() = Member(roleId, level, base.methodStyle, base.scaleStyle)
-    fun toModel() = base.copy(roleId = roleId, skillLevel = level, skillXp = xp)
+    fun toModel() = base.copy(roleId = roleId, skillLevel = level, skillXp = xp, catchUpLevel = catchUpLevel)
 }
 
 internal class MProject(val base: Project) {
@@ -66,7 +68,17 @@ internal class SimState(snapshot: WorldSnapshot) {
     val focusTechIds: Set<String> = snapshot.focusTechIds
     val roles: MutableList<Role> = snapshot.roles.toMutableList()
 
-    val citizens: MutableList<MCitizen> = snapshot.citizens.sortedBy { it.id }.map(::MCitizen).toMutableList()
+    /** Phase 6A: any citizen without a family name or an age gets them here, relative to now (never year 0). */
+    val citizens: MutableList<MCitizen> = snapshot.citizens.sortedBy { it.id }.map { c ->
+        if (c.surname.isNotEmpty() && c.birthWorldMs != com.deanxworld.domain.model.Citizen.UNKNOWN_BIRTH) MCitizen(c)
+        else MCitizen(
+            c.copy(
+                surname = c.surname.ifEmpty { com.deanxworld.domain.seed.Families.forExisting(c.id) },
+                birthWorldMs = if (c.birthWorldMs != com.deanxworld.domain.model.Citizen.UNKNOWN_BIRTH) c.birthWorldMs
+                else baseWorld.worldTimeMs - com.deanxworld.domain.seed.Families.staggeredAge(c.id) * CivicPlanner.YEAR_MS,
+            ),
+        )
+    }.toMutableList()
     private val citizenById = HashMap<Long, MCitizen>().also { m -> citizens.forEach { m[it.id] = it } }
     private val roleCounts = HashMap<String, Int>().also { m -> citizens.forEach { m.merge(it.roleId, 1, Int::plus) } }
 
@@ -95,6 +107,20 @@ internal class SimState(snapshot: WorldSnapshot) {
 
     val events = ArrayList<SimEvent>()
     var levelUps = 0
+
+    // ---- Phase 6A: civic life ----
+    var government: com.deanxworld.domain.model.Government? = snapshot.civic.government
+    val works = LinkedHashMap<com.deanxworld.domain.model.CivicKey, com.deanxworld.domain.model.CivicWork>().also { m -> snapshot.civic.works.forEach { m[it.key] = it } }
+    val policies = snapshot.civic.policies.toMutableList()
+    val lessons = LinkedHashMap<Pair<String, com.deanxworld.domain.model.RootCause>, com.deanxworld.domain.model.Lesson>()
+        .also { m -> snapshot.civic.lessons.forEach { m[it.techId to it.cause] = it } }
+    /** Citizens who retired during this advance, for the Hall of Elders. */
+    val retired = ArrayList<com.deanxworld.domain.model.Elder>()
+    var citizenIdHigh: Long = maxOf(baseWorld.citizenIdHigh, snapshot.citizens.maxOfOrNull { it.id } ?: 0L)
+
+    fun established(key: com.deanxworld.domain.model.CivicKey) = works[key]?.status == com.deanxworld.domain.model.CivicStatus.ESTABLISHED
+    fun hasPolicy(key: String) = policies.any { it.key == key }
+    fun unlocked(techId: String) = tech[techId]?.status == TechStatus.UNLOCKED
 
     init {
         val projectById = projects.associateBy { it.id }
@@ -125,7 +151,18 @@ internal class SimState(snapshot: WorldSnapshot) {
         roleCounts.merge(roleId, 1, Int::plus)
     }
 
-    fun nextCitizenId(): Long = (citizens.maxOfOrNull { it.id } ?: 0L) + 1
+    /** Never reuses an id, even one a retired citizen took into the Hall of Elders. */
+    fun nextCitizenId(): Long = maxOf(citizenIdHigh, citizens.maxOfOrNull { it.id } ?: 0L) + 1
+
+    /** Phase 6A: a citizen leaves the working population (retirement). */
+    fun removeCitizen(c: MCitizen) {
+        citizens.remove(c)
+        citizenById.remove(c.id)
+        roleCounts.merge(c.roleId, -1, Int::plus)
+        for (p in projects) p.assignees.remove(c.id)
+        c.research.clear()
+        c.onArchive = false
+    }
 
     fun team(p: MProject): List<Member> = p.assignees.keys.map { citizen(it).member() }
 
@@ -149,7 +186,10 @@ internal class SimState(snapshot: WorldSnapshot) {
     }
 
     fun toSnapshot(finalWorldTimeMs: Long): WorldSnapshot = WorldSnapshot(
-        world = baseWorld.copy(worldTimeMs = finalWorldTimeMs, rngState = rng.state, currentEra = currentEra),
+        world = baseWorld.copy(
+            worldTimeMs = finalWorldTimeMs, rngState = rng.state, currentEra = currentEra,
+            citizenIdHigh = maxOf(citizenIdHigh, citizens.maxOfOrNull { it.id } ?: 0L),
+        ),
         roles = roles.toList(),
         citizens = citizens.map { it.toModel() },
         techStates = tech.map { (id, t) -> TechState(id, t.status, t.unlockedAt) },
@@ -158,6 +198,7 @@ internal class SimState(snapshot: WorldSnapshot) {
             .sortedWith(compareBy({ it.projectId }, { it.citizenId })),
         needs = needsInOrder(),
         focusTechIds = focusTechIds,
+        civic = com.deanxworld.domain.model.CivicState(government, works.values.toList(), policies.toList(), lessons.values.toList()),
     )
 }
 

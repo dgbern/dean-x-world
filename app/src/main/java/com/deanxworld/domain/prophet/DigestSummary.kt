@@ -19,10 +19,18 @@ data class DigestSummary(
     val levelUps: Int,
     val activeCommands: List<CommandProgress>,
     val completedCommands: List<ProphetCommand>,
+    /** Phase 6A: civic news (towns proposed and founded, government, elections). */
+    val civic: List<String> = emptyList(),
+    /** Phase 6A: policies the government passed on its own. */
+    val policies: List<String> = emptyList(),
+    val retirements: List<String> = emptyList(),
+    /** e.g. "Constitutional Republic under President Koti Belmara". */
+    val government: String? = null,
 ) {
     val isEmpty: Boolean
         get() = elapsedWorldMs < MIN_WORTH_REPORTING_MS && techsUnlocked.isEmpty() && seeded.isEmpty() &&
-            prototypeSuccesses.isEmpty() && prototypeFailures.isEmpty() && completedCommands.isEmpty()
+            prototypeSuccesses.isEmpty() && prototypeFailures.isEmpty() && completedCommands.isEmpty() &&
+            civic.isEmpty() && policies.isEmpty() && retirements.isEmpty()
 }
 
 /** Less than a world week away with nothing notable is not worth a briefing. */

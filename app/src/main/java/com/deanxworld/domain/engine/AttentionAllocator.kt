@@ -56,13 +56,13 @@ internal class AttentionAllocator {
     private fun draftForDecrees(s: SimState, projects: List<MProject>) {
         val byId = projects.associateBy { it.id }
         for (p in projects) {
-            if (p.priority <= 0) break
+            if (p.priority < RndPlanner.DECREE_PRIORITY) break
             var slots = p.base.maxAssignees - p.assignees.size
             if (slots <= 0) continue
             val candidates = s.citizens
                 .filter { c ->
                     isSpecialistFor(c, p) && !p.assignees.containsKey(c.id) && c.research.isNotEmpty() &&
-                        c.research.all { (byId[it]?.priority ?: 1) == 0 }
+                        c.research.all { (byId[it]?.priority ?: RndPlanner.DECREE_PRIORITY) == 0 }
                 }
                 .sortedWith(compareByDescending<MCitizen> { it.level }.thenBy { it.id })
             for (c in candidates) {

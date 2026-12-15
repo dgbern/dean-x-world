@@ -70,6 +70,11 @@ class ChatUseCase(
                 commandId = r.command.id
                 snapshot = r.snapshot
                 if (r.command.status == CommandStatus.COMPLETED && a is ChatAction.Research) note = " (${r.command.prophetReply})"
+                // Phase 6A: name the government the decree goes to, unless the Prophet already did.
+                val gov = r.snapshot.civic.government
+                if (r.command.status == CommandStatus.ACTIVE && gov != null && gov.leaderName.isNotEmpty() &&
+                    !answer.reply.contains(gov.leaderName.substringBefore(' '))
+                ) com.deanxworld.domain.engine.Governance.relay(gov)?.let { note += " $it" }
             }
         }
         learn(answer.tasteRules, commandId, worldMs)
@@ -111,11 +116,11 @@ class ChatUseCase(
             val work = byCitizen[c.id].orEmpty().mapNotNull { projects[it.projectId] }.filter { it.kind != ProjectKind.ARCHIVE }
             val doing = if (work.isEmpty()) "Studying freely in the Knowledge Archive"
             else work.joinToString(" and ") { "${it.title.replace("Build: ", "Building ").replace("Remodel: ", "Remodeling ")} (${pct(it.id)}%)" }
-            return CitizenFact(c.name, SynthesisCatalog.name(c.roleId), c.skillLevel, doing,
+            return CitizenFact(c.fullName, SynthesisCatalog.name(c.roleId), c.skillLevel, doing,
                 "${c.methodStyle.name.lowercase()}, ${c.scaleStyle.name.lowercase()}")
         }
         val words = text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.length >= 3 }.toSet()
-        val mentioned = s.citizens.filter { c -> c.name.lowercase().split(' ').any { it in words } }.take(5).map(::fact)
+        val mentioned = s.citizens.filter { c -> c.fullName.lowercase().split(' ').any { it in words } }.take(5).map(::fact)
         val notable = s.citizens.sortedByDescending { it.skillLevel }.take(6).map(::fact)
 
         val active = s.projects.filter { it.status == ProjectStatus.ACTIVE && it.kind != ProjectKind.ARCHIVE }
@@ -153,7 +158,8 @@ class ChatUseCase(
         val season = listOf("spring", "summer", "autumn", "winter")[(((day - 1) * 4) / TimeScale.DAYS_PER_YEAR).toInt().coerceIn(0, 3)]
         val events = session.repository.eventsSince(s.world.worldTimeMs - 3 * TimeScale.DAY_MS).takeLast(5).map { it.message.take(140) }
         val beauty = s.projects.count { it.title.startsWith(BEAUTIFY_PREFIX) && it.status == ProjectStatus.COMPLETED }.coerceAtMost(5)
-        return LiveWorld(ctx, season, active, activeDecrees, notable, mentioned, buildings, beauty, works, events)
+        val civic = CivicView.facts(s, session.repository.notableElders(3), session.repository.elderCount())
+        return LiveWorld(ctx, season, active, activeDecrees, notable, mentioned, buildings, beauty, works, events, civic)
     }
 
     companion object {

@@ -23,12 +23,15 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
         val trials: List<PrototypeTrial> = emptyList(),
         /** True when a debug [TrialOverride] was spent on a roll. */
         val overrideUsed: Boolean = false,
+        /** Phase 6A: citizens who retired, for the Hall of Elders. */
+        val retired: List<com.deanxworld.domain.model.Elder> = emptyList(),
     )
 
     private val planner = RndPlanner(config)
     private val allocator = AttentionAllocator()
     private val resolver = ProgressResolver(config)
     private val synthesis = SynthesisPlanner(config)
+    private val civic = CivicPlanner(config)
 
     fun advance(snapshot: WorldSnapshot, targetWorldMs: Long, trialOverride: TrialOverride? = null): AdvanceResult {
         val s = SimState(snapshot)
@@ -55,6 +58,7 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
             if (day % review == 0L) {
                 resolver.applyLevelUps(s)
                 synthesis.review(s)
+                civic.review(s)
             }
             steps++
         }
@@ -64,7 +68,7 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
             s.log(SimEventType.CITIZEN_LEVEL_UP, null, "${s.levelUps} skill level-ups across the population")
         }
         return AdvanceResult(
-            s.toSnapshot(target), s.events.toList(), endDay - startDay, steps, s.trials.toList(), s.overrideUsed,
+            s.toSnapshot(target), s.events.toList(), endDay - startDay, steps, s.trials.toList(), s.overrideUsed, s.retired.toList(),
         )
     }
 

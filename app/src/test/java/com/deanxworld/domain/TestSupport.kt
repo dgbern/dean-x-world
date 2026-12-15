@@ -31,7 +31,12 @@ class InMemoryWorldRepository : WorldRepository {
     override suspend fun loadSnapshot() = snapshot
     val trials = MutableStateFlow<List<PrototypeTrial>>(emptyList())
 
-    override suspend fun saveSnapshot(snapshot: WorldSnapshot, newEvents: List<SimEvent>, newTrials: List<PrototypeTrial>) {
+    val elders = ArrayList<com.deanxworld.domain.model.Elder>()
+
+    override suspend fun saveSnapshot(
+        snapshot: WorldSnapshot, newEvents: List<SimEvent>, newTrials: List<PrototypeTrial>, newElders: List<com.deanxworld.domain.model.Elder>,
+    ) {
+        elders += newElders
         this.snapshot = snapshot
         events.value = events.value + newEvents
         trials.value = trials.value + newTrials
@@ -45,6 +50,10 @@ class InMemoryWorldRepository : WorldRepository {
     override fun observeRecentEvents(limit: Int): Flow<List<SimEvent>> = events.map { it.takeLast(limit).reversed() }
     override suspend fun eventsSince(worldMs: Long): List<SimEvent> = events.value.filter { it.worldTimeMs > worldMs }
     override fun observeRecentTrials(limit: Int): Flow<List<PrototypeTrial>> = trials.map { it.takeLast(limit).reversed() }
+    override suspend fun elders(limit: Int, offset: Int) = elders.sortedByDescending { it.retiredAtWorldMs }.drop(offset).take(limit)
+    override suspend fun notableElders(limit: Int) = elders.sortedByDescending { it.level }.take(limit)
+    override suspend fun elderCount() = elders.size
+    override suspend fun elder(id: Long) = elders.firstOrNull { it.id == id }
 }
 
 /** Phase 2 helpers. */

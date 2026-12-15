@@ -23,6 +23,9 @@ import com.deanxworld.domain.model.WorldSnapshot
 import com.deanxworld.ui.common.Dot
 import com.deanxworld.ui.common.RoleColors
 import com.deanxworld.ui.common.SectionTitle
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 private data class RoleRow(
     val id: String, val name: String, val tier: Int, val lineage: String?, val count: Int,
@@ -31,7 +34,22 @@ private data class RoleRow(
 
 /** Roles and their lineage: who exists, where each specialist came from, and how they lean. */
 @Composable
-fun CivicTab(s: WorldSnapshot) {
+fun CivicTab(
+    s: WorldSnapshot,
+    loadElders: suspend (Int, Int) -> List<com.deanxworld.domain.model.Elder> = { _, _ -> emptyList() },
+    countElders: suspend () -> Int = { 0 },
+) {
+    // Phase 6A: the Hall of Elders, paged from Room. It reloads when someone new retires.
+    val newestId = s.citizens.maxOfOrNull { it.id } ?: 0L
+    val elders = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateListOf<com.deanxworld.domain.model.Elder>() }
+    var elderTotal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var loadingMore by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(newestId) {
+        elderTotal = countElders()
+        val first = loadElders(ELDER_PAGE, 0)
+        elders.clear(); elders.addAll(first)
+    }
     val rows = remember(s) {
         val busy = s.assignments.map { it.citizenId }.toSet()
         val names = s.roles.associate { it.id to it.name }
@@ -62,6 +80,30 @@ fun CivicTab(s: WorldSnapshot) {
             val pending = s.needs.count { it.status.name == "PENDING" }
             if (pending > 0) Text("$pending specialist need(s) waiting for seeding", style = MaterialTheme.typography.bodySmall)
         }
+        item { GovernmentSection(s) }
+        item {
+            SectionTitle("Hall of Elders · $elderTotal")
+            if (elderTotal == 0) {
+                val oldest = s.citizens.maxOfOrNull { com.deanxworld.domain.engine.CivicPlanner.ageYears(it, s.world.worldTimeMs) } ?: 0
+                Text(
+                    "No one has retired yet. Veterans retire between 65 and 84 and hand their craft to an apprentice; the eldest citizen is $oldest.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(elders, key = { "e${it.id}" }) { ElderItem(it) }
+        if (elders.size < elderTotal) item {
+            androidx.compose.material3.TextButton(
+                enabled = !loadingMore,
+                onClick = {
+                    loadingMore = true
+                    scope.launch {
+                        elders.addAll(loadElders(ELDER_PAGE, elders.size).filter { e -> elders.none { it.id == e.id } })
+                        loadingMore = false
+                    }
+                },
+            ) { Text("Show ${minOf(ELDER_PAGE, elderTotal - elders.size)} more elders") }
+        }
         rows.groupBy { it.tier }.forEach { (tier, list) ->
             item { SectionTitle(if (tier == 0) "Founding roles" else "Tier $tier specialists") }
             items(list, key = { it.id }) { RoleItem(it) }
@@ -88,6 +130,73 @@ private fun RoleItem(r: RoleRow) {
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
             Text(r.count.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             if (r.count > 0) Text("${r.busy} at work", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private const val ELDER_PAGE = 20
+
+/** Phase 6A: the government of the day, its policies, and the towns. */
+@Composable
+private fun GovernmentSection(s: WorldSnapshot) {
+    val civic = s.civic
+    val g = civic.government
+    SectionTitle("Government")
+    if (g == null) {
+        Text(
+            "No government yet. Once the people number ${com.deanxworld.domain.engine.CivicPlanner.GOVERNMENT_POPULATION} and found a second town, " +
+                "they will choose one; its form follows who leads them.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        Text(g.form.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        com.deanxworld.domain.usecase.CivicView.leader(s)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        val seat = if (civic.established(com.deanxworld.domain.model.CivicKey.CAPITOL)) "Seat: ${g.form.seat}" else "Seat: ${g.form.seat} (not yet built)"
+        val since = "Since ${com.deanxworld.domain.engine.TimeScale.formatWorld(g.formSinceWorldMs)}"
+        val election = g.nextElectionWorldMs?.let { " · next election ${com.deanxworld.domain.engine.TimeScale.formatWorld(it)}" }.orEmpty()
+        Text("$seat · $since$election", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "The Prophet relays your decrees to the ${g.form.leaderTitle}. " + when (g.form) {
+                com.deanxworld.domain.model.GovernmentForm.MONARCHY -> "The Royal Court commands a quarter more hands to each decree."
+                com.deanxworld.domain.model.GovernmentForm.TECHNOCRACY -> "The Council plans each decree tightly: 10% less work."
+                com.deanxworld.domain.model.GovernmentForm.REPUBLIC -> "The Cabinet shares each decree among ministries: a few more hands, 5% less work."
+            },
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp),
+        )
+        if (civic.policies.isNotEmpty()) {
+            Text("Policies", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+            civic.policies.reversed().forEach { p ->
+                Text("• ${p.name}: ${p.summary}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    val towns = com.deanxworld.domain.usecase.CivicView.towns(s)
+    if (towns.isNotEmpty() || civic.works.isNotEmpty()) {
+        Text("Towns and civic works", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+        towns.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+        civic.works.filter { !it.key.isDistrict }.forEach { w ->
+            val state = if (w.status == com.deanxworld.domain.model.CivicStatus.ESTABLISHED) "opened" else "building ${com.deanxworld.domain.usecase.CivicView.pct(s, w.projectId)}%"
+            Text("• ${w.name} ($state)", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    Text("Library: ${com.deanxworld.domain.usecase.CivicView.library(s)}", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+}
+
+@Composable
+private fun ElderItem(e: com.deanxworld.domain.model.Elder) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Dot(RoleColors.of(e.roleId), 10)
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(e.fullName + (e.ledAs?.let { " · once $it" } ?: ""), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            val age = ((e.retiredAtWorldMs - e.birthWorldMs) / com.deanxworld.domain.engine.TimeScale.YEAR_MS)
+            val line = buildList {
+                add("${com.deanxworld.domain.catalog.SynthesisCatalog.name(e.roleId)}, level ${e.level}")
+                add("retired ${com.deanxworld.domain.engine.TimeScale.formatWorld(e.retiredAtWorldMs)} at $age")
+                e.mentorName?.let { add("trained by $it") }
+                e.apprenticeName?.let { add("apprentice: $it") }
+            }
+            Text(line.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

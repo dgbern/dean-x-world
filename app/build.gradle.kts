@@ -22,8 +22,8 @@ android {
         applicationId = "com.deanxworld"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.3-phase5.3"
+        versionCode = 9
+        versionName = "0.6.0-phase6a"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GEMINI_API_KEY", "\"" + geminiApiKey.replace("\"", "") + "\"")
     }

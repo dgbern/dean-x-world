@@ -36,6 +36,15 @@ class DigestUseCase(private val session: WorldSession) {
                 .sumOf { it.message.substringBefore(' ').toIntOrNull() ?: 0 },
             activeCommands = session.commands.active().map { progress(s, it) },
             completedCommands = session.commands.completedSince(from),
+            civic = events.filter {
+                it.type in setOf(
+                    SimEventType.CIVIC_PROPOSED, SimEventType.CIVIC_ESTABLISHED, SimEventType.GOVERNMENT_FORMED,
+                    SimEventType.GOVERNMENT_REFORMED, SimEventType.LEADER_CHOSEN,
+                )
+            }.map { it.message },
+            policies = messages(SimEventType.POLICY_PASSED),
+            retirements = messages(SimEventType.CITIZEN_RETIRED),
+            government = s.civic.government?.let { g -> "${g.form.label} under ${com.deanxworld.domain.engine.Governance.leaderLine(g)}" },
         )
         // The offline speech is instant; speak() can upgrade it with the remote Prophet afterwards.
         Digest(summary, LOCAL.brief(summary, session.context(s)))

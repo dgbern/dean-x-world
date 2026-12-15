@@ -190,3 +190,75 @@ The World tab shows the civilization as a small pixel-art island, drawn 100% in 
 - **Save PDF** opens the system save dialog (Storage Access Framework, `CreateDocument("application/pdf")`); **Share** writes the PDF to `cache/pdf/` and opens the share sheet through a `FileProvider` (read-only grant, only that folder, one file kept at a time).
 - `ui/export/MarkdownPdf` draws on Android's own `PdfDocument`: A4, 54 pt margins, title with a gold rule, headings kept with their first lines, wrapped paragraphs, bullets (nested), numbered steps, checkboxes, quotes, monospace code panels, page breaks only between lines, "Page n of N" and a footer with the title and world date. `domain/text/Markdown` is the shared parser (pure Kotlin, unit-tested); `ui/export/MarkdownText` draws the same blocks on screen.
 
+## 10. Phase 6A: Emergent Government, Towns and Bridges, Institutional Memory, Generations
+
+Everything here grows out of the world's own state. `CivicPlanner.review` runs with the other planners on every review step, is pure Kotlin, makes no API calls, and is level-triggered: it looks at what the people have now and acts once a threshold is met. A migrated world gets nothing for free; its first reviews after the update propose what it is ready for, one project per review.
+
+### A. Civic works (towns and the Grand Library)
+| Work | Ready when | Built by |
+|---|---|---|
+| Grand Library | Printing (or Writing + Archives) and 12+ techs known | Builders |
+| Port Town | 120+ people and Logistics | Builders |
+| Tech & University District | Universities and 20+ techs | Builders |
+| Residential & Parks | 250+ people and Civic Planning | Builders |
+| Capitol | A government exists | Builders |
+| Protected Heritage Zone / National Museum | Era 4+, 3+ Civic Planners, 2+ towns | Civic Planners |
+- At most two civic works are under way at once. Each is an AUTONOMOUS CONSTRUCTION project titled `Civic: …` at priority 50: above the people's own research, below any decree. It doesn't take a research slot, and decrees can still draft from people doing research.
+- Cost: (era + 1) × the construction cost × 3, or 85% of that under the Public Works Act.
+- The Grand Library is the existing Knowledge Archive evolving in place, never a second building. Tapping it opens the unified Knowledge Archive.
+
+### B. Government
+- A government forms once there are 150+ people and at least one town is established. Its form follows who leads:
+  - **Monarchy** (Royal Court, palace motif): the monumental share.
+  - **Technocratic Council** (Council Chamber, glass motif): the average of the minimalist and theoretical shares.
+  - **Constitutional Republic** (Capitol Hall, grand-hall motif): four times the civic-role share (Organizers, Civic Planners and the like), plus 10 when monumental and minimalist are within 20 points of each other.
+- The form is reviewed every 100 years and changes only on a 5-point margin.
+- A Republic holds elections every 6 years: a level-weighted draw among the top civic citizens. A Monarch's heir prefers the same family.
+- The Seat of Government is its own building. The Sanctuary and its remodels are never touched.
+- Decrees go to the leader, who shapes them (`Governance.shape`):
+  - a Monarch puts 25% more hands on them;
+  - a Council does 10% less work;
+  - a Republic puts 10% more hands on them and does 5% less work.
+- The Prophet's reply names the leader.
+- Every 12 years the government passes a policy that fits its form, and it appears in the Executive Digest. The policies with effects:
+  - Apprenticeship Charter: faster catch-up.
+  - Research Grants: +3% prototype odds.
+  - Public Works Act: civic works cost 15% less.
+  - Open Stacks Act: Institutional Memory counts 1.5×.
+  - Elders' Counsel: apprentices start higher.
+
+### C. Island
+- `TownPlanner.civicTowns` places towns after everything else, in the order they were proposed. Older buildings, roads and landmarks never move, and the terrain is still the `rngSeed`'s alone.
+- Each town picks a free 9×7 spot 22–72 tiles from the centre.
+  - The Port Town goes by the sea.
+  - The Tech District goes where its road truly crosses the river. Civic roads treat river tiles as cheap, so they bridge the river, and every bridge has an inspector card.
+- The Heritage Zone marks the first hut, the first windmill and the first monument as protected and adds the National Museum.
+- Builders, engineers and thinkers walk to the Library, the Harbor, the Museum and the Seat about one errand in seven. This is UI roaming only; the engine never waits for anyone to arrive.
+
+### D. Institutional Memory
+- Every failed prototype is recorded as a lesson by tech and root cause (`lesson`; migration seeds it from past failed trials).
+- Once the Grand Library stands, lessons raise later prototypes' odds:
+  - per cause: design overreach +2%, skill gap or immaturity +1.5%, chance +0.6%;
+  - multiplied by up to 5 lessons overall plus up to 3 on the same tech;
+  - Open Stacks ×1.5;
+  - capped at +15%.
+- A novel prototype (first attempt, no lessons on that tech) is capped at 93%, so it always keeps at least a 7% chance of failure.
+- Library access: oral tradition, then Knowledge Archive, then Grand Library. `DIGITAL_CLOUD` is reserved for Phase 6B.
+
+### E. Generations
+- Citizens have family names and birth years. Migration gives existing citizens staggered adult ages (18–55) counted back from the current year, never from year 0, so no one retires on the first tick.
+- Veterans retire between 65 and 84 (hash-spread per citizen, plus `Longevity.bonusYears`, 0 until Phase 6B).
+- On retirement a veteran moves to the Hall of Elders (the `elder` table, paginated 20 at a time) and an apprentice takes their role:
+  - starts at 30% of the mentor's level (40% under Elders' Counsel);
+  - catches up toward 70% of it at a bounded pace (faster with the Grand Library or the Apprenticeship Charter);
+  - inherits the family name half the time.
+- Citizen inspector cards show family name, age, mentor and parents. Ids are never reused (`citizenIdHigh`).
+
+### F. Prophet and storage
+- The live-world snapshot sent to Gemini gains a compact `civic` block: form, leader, seat, policies, towns, library status, elder count and three notable elders. The local Prophet reads the same facts.
+- Room v7 (`MIGRATION_6_7`) is additive:
+  - new columns with safe defaults;
+  - new tables `government`, `civic_work`, `policy`, `lesson` and `elder`;
+  - every citizen, work, chat message and remodel is kept.
+- Performance: a 7-day catch-up of a 380-person, year-2083 world runs in 4–10 ms on the JVM.
+

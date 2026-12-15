@@ -101,6 +101,9 @@ class IssueCommandUseCase(private val session: WorldSession) {
             is Decree.Unknown -> status = CommandStatus.REJECTED
         }
 
+        // Phase 6A: the Prophet relays the decree to the government of the day.
+        if (status == CommandStatus.ACTIVE) com.deanxworld.domain.engine.Governance.relay(snapshot.civic.government)?.let { reply = "$reply $it" }
+
         // Re-plan at this instant: opens decreed research and drafts citizens to decreed work.
         val result = session.advance(snapshot, now)
         snapshot = result.snapshot
@@ -127,7 +130,7 @@ class IssueCommandUseCase(private val session: WorldSession) {
             worldTimeMs = now, type = SimEventType.COMMAND_ISSUED, refId = id.toString(),
             message = "Decree: \"${command.text}\" — ${reply}",
         )
-        session.repository.saveSnapshot(snapshot, events, result.trials)
+        session.repository.saveSnapshot(snapshot, events, result.trials, result.retired)
         return Result(command.copy(id = id), snapshot)
     }
 }

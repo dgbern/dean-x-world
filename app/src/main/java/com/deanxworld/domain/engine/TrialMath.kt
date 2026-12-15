@@ -15,6 +15,8 @@ data class TrialBreakdown(
     val chanceBp: Int,
     val avgDisciplineLevel: Int,
     val mix: StyleMix,
+    /** Phase 6A: Institutional Memory and policy bonus, already inside [chanceBp]. */
+    val memoryBp: Int = 0,
 )
 
 /**

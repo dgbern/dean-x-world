@@ -38,6 +38,25 @@ data class LiveWorld(
     val works: List<WorkFact>,
     /** The last few chronicle lines, newest last. */
     val recentEvents: List<String>,
+    /** Phase 6A: government, towns, library and elders. */
+    val civic: CivicFacts? = null,
+)
+
+/** Phase 6A: the island's civic life, compact for the Prophet. */
+data class CivicFacts(
+    /** e.g. "Constitutional Republic"; null before any government formed. */
+    val government: String?,
+    /** e.g. "President Koti Belmara (Organizer, level 100)". */
+    val leader: String?,
+    val seat: String?,
+    val policies: List<String>,
+    /** Towns and districts with their state, e.g. "Port Town (founded)", "Capitol District (building 40%)". */
+    val towns: List<String>,
+    /** e.g. "Grand Library (Institutional Memory: 12 lessons)". */
+    val library: String,
+    /** e.g. "Tenosus Arandel, Thinker, level 100, retired 2095; apprentice Niomim Kestrel". */
+    val elders: List<String>,
+    val elderCount: Int,
 )
 
 data class ChatRequest(val text: String, val history: List<ChatTurn>, val world: LiveWorld)

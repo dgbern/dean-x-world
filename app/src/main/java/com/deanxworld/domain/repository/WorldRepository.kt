@@ -10,7 +10,18 @@ interface WorldRepository {
     suspend fun loadSnapshot(): WorldSnapshot?
 
     /** Writes the whole snapshot and appends [newEvents] and [newTrials] in a single transaction. */
-    suspend fun saveSnapshot(snapshot: WorldSnapshot, newEvents: List<SimEvent>, newTrials: List<PrototypeTrial> = emptyList())
+    suspend fun saveSnapshot(
+        snapshot: WorldSnapshot, newEvents: List<SimEvent>, newTrials: List<PrototypeTrial> = emptyList(),
+        /** Phase 6A: citizens who retired; they leave the citizen table for the Hall of Elders. */
+        newElders: List<com.deanxworld.domain.model.Elder> = emptyList(),
+    )
+
+    /** Phase 6A: the Hall of Elders, newest first, [limit] at a time. */
+    suspend fun elders(limit: Int, offset: Int): List<com.deanxworld.domain.model.Elder> = emptyList()
+    /** Phase 6A: the most accomplished elders, for the Prophet's snapshot. */
+    suspend fun notableElders(limit: Int): List<com.deanxworld.domain.model.Elder> = emptyList()
+    suspend fun elderCount(): Int = 0
+    suspend fun elder(id: Long): com.deanxworld.domain.model.Elder? = null
 
     /** Deletes everything, then saves [snapshot]. */
     suspend fun replaceWorld(snapshot: WorldSnapshot, newEvents: List<SimEvent>)

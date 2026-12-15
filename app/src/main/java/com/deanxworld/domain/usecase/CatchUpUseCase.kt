@@ -55,7 +55,7 @@ class CatchUpUseCase(private val session: WorldSession) {
             message = "Away ${TimeScale.formatRealSpan(realDelta)} → simulated " +
                 "${TimeScale.formatWorldSpan(worldDelta)} in $computeMs ms (${result.steps} steps)",
         )
-        session.repository.saveSnapshot(snapshot, events, result.trials)
+        session.repository.saveSnapshot(snapshot, events, result.trials, result.retired)
         Report(snapshot, realDelta, worldDelta, computeMs, result.steps)
     }
 }

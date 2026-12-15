@@ -19,7 +19,8 @@ internal class RndPlanner(private val config: EngineConfig) {
         s.archive()
         planDecrees(s)
         // Decreed projects don't use up the autonomous research slots.
-        var running = s.activeResearch().count { it.base.origin == ProjectOrigin.AUTONOMOUS }
+        // Phase 6A: autonomous civic building doesn't use up research slots either.
+        var running = s.activeResearch().count { it.base.origin == ProjectOrigin.AUTONOMOUS && it.base.techId != null }
         while (running < config.maxConcurrentResearch) {
             val available = TechCatalog.nodes.filter { s.tech.getValue(it.id).status == TechStatus.AVAILABLE }
             if (available.isEmpty()) break

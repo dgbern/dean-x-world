@@ -93,8 +93,11 @@ fun MainScreen(
     onDismissNotice: () -> Unit = {},
     onOpenChat: () -> Unit = {},
     onCloseChat: () -> Unit = {},
+    loadElders: suspend (Int, Int) -> List<com.deanxworld.domain.model.Elder> = { _, _ -> emptyList() },
+    countElders: suspend () -> Int = { 0 },
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.WORLD) }
+    var showArchive by rememberSaveable { mutableStateOf(false) }
     var showDebug by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showDebug) { showDebug = false }
     val snapshot = state.snapshot
@@ -150,8 +153,8 @@ fun MainScreen(
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 } else {
                     when (tab) {
-                        Tab.WORLD -> WorldTab(snapshot, state.events, { onOpenWork(it) }, state.landmarkWorks, state.remodels)
-                        Tab.CIVIC -> CivicTab(snapshot)
+                        Tab.WORLD -> WorldTab(snapshot, state.events, { onOpenWork(it) }, state.landmarkWorks, state.remodels, onOpenArchive = { showArchive = true })
+                        Tab.CIVIC -> CivicTab(snapshot, loadElders, countElders)
                         Tab.PROJECTS -> ProjectsTab(snapshot, state.commands, state.preferences, onOpenWork, onForgetPreference)
                         Tab.TECH -> TechTreeTab(snapshot)
                         Tab.CHRONICLE -> ChronicleTab(state.events)
@@ -176,6 +179,10 @@ fun MainScreen(
     }
     if (state.chatOpen && !showDebug) {
         ProphetChatSheet(state.messages, state.sending, onIssue, { onOpenWork(it) }, onCloseChat)
+    }
+    // Phase 6A: the unified Knowledge Archive, opened from the Library; works open in the reader above it.
+    if (showArchive && !showDebug && snapshot != null) {
+        com.deanxworld.ui.archive.KnowledgeArchive(snapshot, state.commands, { onOpenWork(it) }, { showArchive = false })
     }
     // The reader covers the whole screen, above the bars, and handles its own insets.
     if (!showDebug) {
@@ -235,6 +242,19 @@ private fun DigestCard(digest: DigestUseCase.Digest, onDismiss: () -> Unit, modi
             if (d.prototypeSuccesses.isNotEmpty() || d.prototypeFailures.isNotEmpty()) {
                 Heading("Prototypes · ${d.prototypeSuccesses.size} succeeded, ${d.prototypeFailures.size} failed")
                 (d.prototypeSuccesses.map { "✓ $it" } + d.prototypeFailures.map { "✗ $it" }).take(6).forEach { Bullet(it) }
+            }
+            d.government?.let { Fact("Government", it) }
+            if (d.civic.isNotEmpty()) {
+                Heading("Towns and government")
+                d.civic.takeLast(8).forEach { Bullet(it) }
+            }
+            if (d.policies.isNotEmpty()) {
+                Heading("Policies passed")
+                d.policies.takeLast(4).forEach { Bullet(it) }
+            }
+            if (d.retirements.isNotEmpty()) {
+                Heading("Hall of Elders · ${d.retirements.size} retired")
+                d.retirements.takeLast(4).forEach { Bullet(it) }
             }
             if (d.activeCommands.isNotEmpty() || d.completedCommands.isNotEmpty()) {
                 Heading("Your decrees")

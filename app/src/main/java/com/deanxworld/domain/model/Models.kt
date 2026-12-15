@@ -17,6 +17,8 @@ data class WorldState(
     val lastCatchUpDurationMs: Long = 0,
     /** World time the user last read the Prophet's Executive Digest up to. */
     val lastDigestWorldMs: Long = 0,
+    /** Phase 6A: the highest citizen id ever used, so a retired citizen's id is never reused. */
+    val citizenIdHigh: Long = 0,
 )
 
 data class Role(
@@ -49,7 +51,22 @@ data class Citizen(
     /** Set for specialists born through Role-Synthesis; null for seeds. */
     val parentCitizenAId: Long? = null,
     val parentCitizenBId: Long? = null,
-)
+    /** Phase 6A: family name. */
+    val surname: String = "",
+    /** Phase 6A: the clock their age runs on ([bornAtWorldMs] is when they joined the world). */
+    val birthWorldMs: Long = UNKNOWN_BIRTH,
+    /** Phase 6A: the veteran they apprenticed under (an elder's or citizen's id) and that mentor's full name. */
+    val mentorId: Long? = null,
+    val mentorName: String? = null,
+    /** Phase 6A: an apprentice's catch-up target level (0 = none); bounded bonus XP until reached. */
+    val catchUpLevel: Int = 0,
+) {
+    val fullName: String get() = if (surname.isEmpty()) name else "$name $surname"
+
+    companion object {
+        const val UNKNOWN_BIRTH = Long.MIN_VALUE
+    }
+}
 
 /** Deterministic default styles; the v1 -> v2 migration uses the same formula in SQL. */
 object Styles {
@@ -132,6 +149,8 @@ enum class SimEventType {
     NEED_RAISED, SPECIALIST_SEEDED, CITIZEN_UPSKILLED, PROTOTYPE_SUCCEEDED, PROTOTYPE_FAILED,
     COMMAND_ISSUED, COMMAND_COMPLETED,
     ARTIFACT_READY, PREFERENCE_LEARNED,
+    // Phase 6A
+    CIVIC_PROPOSED, CIVIC_ESTABLISHED, GOVERNMENT_FORMED, GOVERNMENT_REFORMED, LEADER_CHOSEN, POLICY_PASSED, CITIZEN_RETIRED,
 }
 
 enum class NeedReason { SPECIALIST_ABSENT, PROTOTYPE_FAILURE, PARENT_OF, DEBUG }
@@ -184,7 +203,91 @@ data class WorldSnapshot(
     val needs: List<RoleNeed> = emptyList(),
     /** Techs the user has decreed research on; derived from active commands, not stored with the world. */
     val focusTechIds: Set<String> = emptySet(),
+    /** Phase 6A: government, districts, the library, policies and institutional memory. */
+    val civic: CivicState = CivicState(),
 )
+
+// ---- Phase 6A: civic life ----
+
+enum class GovernmentForm(val label: String, val seat: String, val leaderTitle: String, val motif: Motif) {
+    MONARCHY("Monarchy", "Royal Court", "Monarch", Motif.PALACE),
+    TECHNOCRACY("Technocratic Council", "Council Chamber", "First Councillor", Motif.MODERN_GLASS),
+    REPUBLIC("Constitutional Republic", "Capitol Hall", "President", Motif.GRAND_HALL),
+}
+
+data class Government(
+    val form: GovernmentForm,
+    val leaderId: Long?,
+    val leaderName: String,
+    val formedAtWorldMs: Long,
+    /** When the current form began (reforms reset it). */
+    val formSinceWorldMs: Long,
+    val leaderSinceWorldMs: Long,
+    /** Republic only. */
+    val nextElectionWorldMs: Long? = null,
+    val lastPolicyWorldMs: Long = formedAtWorldMs,
+)
+
+/** Districts and civic buildings that emerge when the people are ready (DESIGN.md §10). */
+enum class CivicKey(val label: String, val isDistrict: Boolean) {
+    GRAND_LIBRARY("Grand Library", false),
+    PORT_TOWN("Port Town", true),
+    TECH_DISTRICT("Tech & University District", true),
+    RESIDENTIAL_PARKS("Residential & Parks District", true),
+    CAPITOL("Capitol District", true),
+    HERITAGE_ZONE("Protected Heritage Zone", false),
+}
+
+enum class CivicStatus { BUILDING, ESTABLISHED }
+
+data class CivicWork(
+    val key: CivicKey,
+    val name: String,
+    val status: CivicStatus,
+    val projectId: Long?,
+    val proposedAtWorldMs: Long,
+    val establishedAtWorldMs: Long? = null,
+)
+
+data class Policy(val key: String, val name: String, val summary: String, val form: GovernmentForm, val passedAtWorldMs: Long)
+
+/** Institutional memory: what went wrong before, per tech and root cause. */
+data class Lesson(val techId: String, val cause: RootCause, val failures: Int, val firstWorldMs: Long, val lastWorldMs: Long)
+
+/** How the people keep knowledge. DIGITAL_CLOUD is reserved for Phase 6B's Digitized Cloud Archive. */
+enum class LibraryAccess(val label: String) {
+    ORAL_TRADITION("Oral tradition"), ARCHIVE("Knowledge Archive"), GRAND_LIBRARY("Grand Library"), DIGITAL_CLOUD("Digitized Cloud Archive")
+}
+
+data class CivicState(
+    val government: Government? = null,
+    val works: List<CivicWork> = emptyList(),
+    val policies: List<Policy> = emptyList(),
+    val lessons: List<Lesson> = emptyList(),
+) {
+    fun work(key: CivicKey) = works.firstOrNull { it.key == key }
+    fun established(key: CivicKey) = work(key)?.status == CivicStatus.ESTABLISHED
+    fun hasPolicy(key: String) = policies.any { it.key == key }
+}
+
+/** A citizen who retired: kept in the Hall of Elders (Room only, never loaded into the simulation). */
+data class Elder(
+    val id: Long,
+    val name: String,
+    val surname: String,
+    val roleId: String,
+    val level: Int,
+    val birthWorldMs: Long,
+    val retiredAtWorldMs: Long,
+    val mentorId: Long?,
+    val mentorName: String?,
+    val apprenticeId: Long?,
+    val apprenticeName: String?,
+    /** e.g. "President", "Monarch"; null if they never led. */
+    val ledAs: String? = null,
+) {
+    val fullName: String get() = if (surname.isEmpty()) name else "$name $surname"
+}
 
 enum class CommandIntent {
     RESEARCH, BUILD, CREATE, UNKNOWN,

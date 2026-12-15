@@ -98,7 +98,10 @@ class SimulationEngineTest {
             assertEquals(ProjectStatus.ACTIVE, p.status)
             assertTrue(list.size <= p.maxAssignees)
         }
-        val active = s.projects.count { it.status == ProjectStatus.ACTIVE && it.kind != ProjectKind.ARCHIVE }
+        // Phase 6A: civic works are their own stream and don't take research slots.
+        val active = s.projects.count {
+            it.status == ProjectStatus.ACTIVE && it.kind != ProjectKind.ARCHIVE && !it.title.startsWith(com.deanxworld.domain.engine.CivicPlanner.CIVIC_PREFIX)
+        }
         assertTrue(active <= config.maxConcurrentResearch)
     }
 

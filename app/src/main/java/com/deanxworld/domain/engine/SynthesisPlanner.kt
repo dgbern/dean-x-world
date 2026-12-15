@@ -100,6 +100,8 @@ internal class SynthesisPlanner(private val config: EngineConfig) {
                         bornAtWorldMs = s.worldTimeMs, isSeed = false,
                         methodStyle = method, scaleStyle = scale,
                         parentCitizenAId = a.id, parentCitizenBId = b.id,
+                        // Phase 6A: a family name from the first parent; young adults, 18..27.
+                        surname = a.base.surname, birthWorldMs = s.worldTimeMs - (18 + (id % 10)) * CivicPlanner.YEAR_MS,
                     ),
                 ),
             )

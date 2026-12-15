@@ -117,3 +117,57 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         db.execSQL("ALTER TABLE `prophet_message` ADD COLUMN `body` TEXT DEFAULT NULL")
     }
 }
+
+/**
+ * Phase 6A. Families, ages and civic life. Only new columns and new tables: every citizen, work,
+ * chat message and remodel is kept. Existing citizens get a family name and a staggered adult age
+ * (18..55) counted back from the world's current year, never year 0, so nobody retires at once.
+ * Past prototype failures seed Institutional Memory. The formulas match [Families].
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val names = com.deanxworld.domain.seed.Families.SURNAMES
+        val year = com.deanxworld.domain.engine.TimeScale.YEAR_MS
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `citizenIdHigh` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE `world_state` SET `citizenIdHigh` = (SELECT IFNULL(MAX(id), 0) FROM `citizen`)")
+        db.execSQL("ALTER TABLE `citizen` ADD COLUMN `surname` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `citizen` ADD COLUMN `birthWorldMs` INTEGER NOT NULL DEFAULT ${Long.MIN_VALUE}")
+        db.execSQL("ALTER TABLE `citizen` ADD COLUMN `mentorId` INTEGER DEFAULT NULL")
+        db.execSQL("ALTER TABLE `citizen` ADD COLUMN `mentorName` TEXT DEFAULT NULL")
+        db.execSQL("ALTER TABLE `citizen` ADD COLUMN `catchUpLevel` INTEGER NOT NULL DEFAULT 0")
+        val cases = names.withIndex().joinToString(" ") { (i, n) -> "WHEN $i THEN '$n'" }
+        db.execSQL("UPDATE `citizen` SET `surname` = CASE ((id * 31 + 7) % ${names.size}) $cases END")
+        db.execSQL(
+            "UPDATE `citizen` SET `birthWorldMs` = (SELECT worldTimeMs FROM `world_state` WHERE id = 1) - " +
+                "(18 + ((id * 7919 + 13) % 38)) * $year",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `government` (`id` INTEGER NOT NULL, `form` TEXT NOT NULL, `leaderId` INTEGER, " +
+                "`leaderName` TEXT NOT NULL, `formedAtWorldMs` INTEGER NOT NULL, `formSinceWorldMs` INTEGER NOT NULL, " +
+                "`leaderSinceWorldMs` INTEGER NOT NULL, `nextElectionWorldMs` INTEGER, `lastPolicyWorldMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `civic_work` (`key` TEXT NOT NULL, `name` TEXT NOT NULL, `status` TEXT NOT NULL, " +
+                "`projectId` INTEGER, `proposedAtWorldMs` INTEGER NOT NULL, `establishedAtWorldMs` INTEGER, PRIMARY KEY(`key`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `policy` (`key` TEXT NOT NULL, `name` TEXT NOT NULL, `summary` TEXT NOT NULL, " +
+                "`form` TEXT NOT NULL, `passedAtWorldMs` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `lesson` (`techId` TEXT NOT NULL, `cause` TEXT NOT NULL, `failures` INTEGER NOT NULL, " +
+                "`firstWorldMs` INTEGER NOT NULL, `lastWorldMs` INTEGER NOT NULL, PRIMARY KEY(`techId`, `cause`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `elder` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `surname` TEXT NOT NULL, " +
+                "`roleId` TEXT NOT NULL, `level` INTEGER NOT NULL, `birthWorldMs` INTEGER NOT NULL, `retiredAtWorldMs` INTEGER NOT NULL, " +
+                "`mentorId` INTEGER, `mentorName` TEXT, `apprenticeId` INTEGER, `apprenticeName` TEXT, `ledAs` TEXT, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_elder_retiredAtWorldMs` ON `elder` (`retiredAtWorldMs`)")
+        db.execSQL(
+            "INSERT OR IGNORE INTO `lesson` (techId, cause, failures, firstWorldMs, lastWorldMs) " +
+                "SELECT techId, rootCause, COUNT(*), MIN(worldTimeMs), MAX(worldTimeMs) FROM `prototype_trial` " +
+                "WHERE succeeded = 0 AND rootCause IS NOT NULL GROUP BY techId, rootCause",
+        )
+    }
+}

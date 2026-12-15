@@ -16,6 +16,8 @@ data class ThingCard(
     val rows: List<Pair<String, String>>,
     /** Set for decreed landmarks: opens the Gemini-written work. */
     val workCommandId: Long? = null,
+    /** Phase 6A: the Library (and the Museum) open the unified Knowledge Archive. */
+    val opensArchive: Boolean = false,
 )
 
 object Inspect {
@@ -56,6 +58,9 @@ object Inspect {
         Kind.PARK, Kind.FLOWERS, Kind.BENCH -> if (town.inputs.has("CIVIC_PLANNING")) "CIVIC_PLANNING" else "GATHERINGS"
         Kind.STATUE, Kind.ARCH, Kind.ZEN_STONE -> "ARCHITECTURE"
         Kind.BRIDGE -> if (town.woodenBridges) "SHELTER" else "MASONRY"
+        Kind.HARBOR -> "LOGISTICS"
+        Kind.MUSEUM -> "ARCHIVES"
+        Kind.SEAT -> "CIVIC_PLANNING"
         Kind.TREE, Kind.LANDMARK, Kind.SITE -> null
     }
 
@@ -67,6 +72,9 @@ object Inspect {
         Kind.WORKSHOP, Kind.TEST_FRAME, Kind.TEST_STAND, Kind.SERVER_TOWER, Kind.LAUNCHPAD, Kind.FUSION_PLANT,
         Kind.WINDMILL, Kind.WATERWHEEL, Kind.POWER_POLE, Kind.STREETLIGHT, Kind.MEGASTRUCTURE -> Beat.TECH
         Kind.SCROLL_HALL, Kind.UNIVERSITY, Kind.LAB, Kind.LIBRARY, Kind.CAIRN, Kind.THINKERS_TENT, Kind.OBSERVATORY -> Beat.STUDY
+        Kind.MUSEUM -> Beat.CULTURE
+        Kind.SEAT -> Beat.CIVIC
+        Kind.HARBOR -> Beat.NATURE
         else -> null
     }
 
@@ -181,7 +189,47 @@ object Inspect {
                 rows += "Remodel" to "Ask the Prophet, e.g. \"make the ${s.title.removePrefix("The ").lowercase()} a palace\""
             }
         }
-        return ThingCard(s.title.removeSuffix(" (rising)") + if (s.scaffold) " (rising)" else "", subtitle, rows, work)
+        civicRows(s, town, snap, rows)
+        val archive = s.civicKey == "LIBRARY" || s.kind == Kind.MUSEUM && !s.scaffold
+        return ThingCard(s.title.removeSuffix(" (rising)") + if (s.scaffold) " (rising)" else "", subtitle, rows, work, archive)
+    }
+
+    /** Phase 6A: government, towns, the library, heritage and bridges. */
+    private fun civicRows(s: Structure, town: Town, snap: WorldSnapshot, rows: ArrayList<Pair<String, String>>) {
+        val civic = snap.civic
+        val y = { ms: Long -> com.deanxworld.domain.engine.TimeScale.formatWorld(ms) }
+        if (s.civicKey == "LIBRARY") {
+            val access = com.deanxworld.domain.usecase.CivicView.libraryAccess(snap)
+            rows += "Knowledge" to access.label
+            val lessons = civic.lessons
+            if (lessons.isNotEmpty()) rows += "Lessons kept" to "${lessons.sumOf { it.failures }.let { if (it == 1) "1 failed prototype" else "$it failed prototypes" }}, ${lessons.size.let { if (it == 1) "1 root cause" else "$it root causes" }}" +
+                if (access == com.deanxworld.domain.model.LibraryAccess.GRAND_LIBRARY) " · now guiding new prototypes" else " · a Grand Library would put them to use"
+            civic.work(com.deanxworld.domain.model.CivicKey.GRAND_LIBRARY)?.let { w ->
+                rows += "Grand Library" to if (w.status == com.deanxworld.domain.model.CivicStatus.ESTABLISHED) "Opened ${y(w.establishedAtWorldMs ?: 0)}"
+                else "Being expanded · ${com.deanxworld.domain.usecase.CivicView.pct(snap, w.projectId)}%"
+            }
+        }
+        s.civicKey?.let { k -> runCatching { com.deanxworld.domain.model.CivicKey.valueOf(k) }.getOrNull() }?.let { key ->
+            if (key == com.deanxworld.domain.model.CivicKey.HERITAGE_ZONE && s.kind != Kind.MUSEUM) return@let
+            val w = civic.work(key) ?: return@let
+            rows += "Civic work" to w.name
+            rows += if (w.status == com.deanxworld.domain.model.CivicStatus.ESTABLISHED) "Founded" to y(w.establishedAtWorldMs ?: 0)
+            else "Progress" to "${com.deanxworld.domain.usecase.CivicView.pct(snap, w.projectId)}% · proposed by the people ${y(w.proposedAtWorldMs)}"
+        }
+        if (s.kind == Kind.SEAT) civic.government?.let { g ->
+            rows += "Government" to g.form.label
+            com.deanxworld.domain.usecase.CivicView.leader(snap)?.let { rows += "Leader" to it }
+            g.nextElectionWorldMs?.let { rows += "Next election" to y(it) }
+            if (civic.policies.isNotEmpty()) rows += "Policies" to civic.policies.takeLast(3).joinToString(", ") { it.name }
+            rows += "Decrees" to "The Prophet relays your decrees here"
+        }
+        if (s.heritage) rows += "Heritage" to "Protected by the Heritage Zone and the National Museum"
+        if (s.kind == Kind.BRIDGE) {
+            town.roads.getOrNull(s.road)?.let { r ->
+                rows += "Connects" to "The Sanctuary and ${r.to}"
+                if (civic.works.any { it.name == r.to }) rows += "Built for" to "${r.to}, a town across the river"
+            }
+        }
     }
 
     private val BEAUTY_KINDS = setOf(

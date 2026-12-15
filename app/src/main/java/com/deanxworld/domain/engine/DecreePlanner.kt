@@ -47,6 +47,8 @@ object DecreePlanner {
             maxAssignees = config.decreeMaxAssignees,
             createdAtWorldMs = snapshot.world.worldTimeMs,
         )
-        return snapshot.copy(projects = snapshot.projects + project) to project
+        // Phase 6A: the government of the day carries the decree out in its own way.
+        val shaped = Governance.shape(snapshot.civic.government, project)
+        return snapshot.copy(projects = snapshot.projects + shaped) to shaped
     }
 }

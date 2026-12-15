@@ -72,6 +72,7 @@ fun WorldTab(
     onOpenWork: (Long) -> Unit = {},
     landmarkWorks: Map<Long, LandmarkWork> = emptyMap(),
     remodels: List<com.deanxworld.domain.model.BuildingRemodel> = emptyList(),
+    onOpenArchive: () -> Unit = {},
 ) {
     val seed = snapshot.world.rngSeed
     // Island once per world; town only when its coarse inputs change; plans whenever the world ticks.
@@ -151,7 +152,7 @@ fun WorldTab(
                     val card = remember(p, snapshot, sc, landmarkWorks) {
                         Inspect.card(p.structure, sc.town, snapshot, sc.plans, landmarkWorks) { progress[it] ?: 0f }
                     }
-                    ThingCardView(card, onOpenWork, { picked = null }, mod)
+                    ThingCardView(card, onOpenWork, onOpenArchive, { picked = null }, mod)
                 }
             }
         } else {
@@ -215,10 +216,25 @@ private fun CitizenCard(
     InspectorShell(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(RoleColors.of(roleId), 10)
-            Text(" ${c?.name ?: "Citizen"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(" ${c?.fullName ?: "Citizen"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = onClose) { Text("Close") }
         }
-        Text("$role · Level ${c?.skillLevel ?: "?"}", style = MaterialTheme.typography.bodyMedium)
+        val age = c?.let { com.deanxworld.domain.engine.CivicPlanner.ageYears(it, snapshot.world.worldTimeMs) }
+        Text("$role · Level ${c?.skillLevel ?: "?"}" + (age?.let { " · age $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
+        c?.mentorName?.let { m ->
+            Text(
+                "Apprenticed to $m" + if (c.catchUpLevel > c.skillLevel) " · catching up to level ${c.catchUpLevel}" else "",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (c != null && c.mentorName == null && c.parentCitizenAId != null) {
+            val a = snapshot.citizens.firstOrNull { it.id == c.parentCitizenAId }?.fullName
+            val b = snapshot.citizens.firstOrNull { it.id == c.parentCitizenBId }?.fullName
+            if (a != null || b != null) Text("Trained by ${listOfNotNull(a, b).joinToString(" and ")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (c != null && snapshot.civic.government?.leaderId == c.id) {
+            Text("${snapshot.civic.government!!.form.leaderTitle} of the island", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        }
         if (c != null) {
             Text(
                 "Style: ${c.methodStyle.name.lowercase().replaceFirstChar { it.uppercase() }} · ${c.scaleStyle.name.lowercase().replaceFirstChar { it.uppercase() }}",
@@ -250,7 +266,7 @@ private fun CitizenCard(
 }
 
 @Composable
-private fun ThingCardView(card: com.deanxworld.ui.world.island.ThingCard, onOpenWork: (Long) -> Unit, onClose: () -> Unit, modifier: Modifier) {
+private fun ThingCardView(card: com.deanxworld.ui.world.island.ThingCard, onOpenWork: (Long) -> Unit, onOpenArchive: () -> Unit, onClose: () -> Unit, modifier: Modifier) {
     InspectorShell(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -267,6 +283,9 @@ private fun ThingCardView(card: com.deanxworld.ui.world.island.ThingCard, onOpen
         }
         card.workCommandId?.let { id ->
             FilledTonalButton(onClick = { onOpenWork(id) }, modifier = Modifier.padding(top = 6.dp)) { Text("Read its dedication") }
+        }
+        if (card.opensArchive) {
+            FilledTonalButton(onClick = onOpenArchive, modifier = Modifier.padding(top = 6.dp)) { Text("Open the Knowledge Archive") }
         }
     }
 }

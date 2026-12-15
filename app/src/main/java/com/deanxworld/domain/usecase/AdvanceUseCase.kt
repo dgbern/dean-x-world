@@ -8,7 +8,7 @@ class AdvanceUseCase(private val session: WorldSession) {
         val loaded = session.loadOrCreate()
         val result = session.advance(loaded, loaded.world.worldTimeMs + worldMs.coerceAtLeast(0))
         val (snapshot, decreeEvents) = session.settleCommands(result.snapshot)
-        session.repository.saveSnapshot(snapshot, result.events + decreeEvents, result.trials)
+        session.repository.saveSnapshot(snapshot, result.events + decreeEvents, result.trials, result.retired)
         snapshot
     }
 }

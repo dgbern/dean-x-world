@@ -101,6 +101,10 @@ object GeminiProtocol {
             put("levelUps", d.levelUps)
             put("decreesFulfilled", JSONArray(d.completedCommands.map { it.text }))
             put("decreesInProgress", JSONArray(d.activeCommands.map { "${it.command.text} (${it.progressPct}%)" }))
+            d.government?.let { put("government", it) }
+            if (d.civic.isNotEmpty()) put("civicNews", JSONArray(d.civic.takeLast(8)))
+            if (d.policies.isNotEmpty()) put("policiesPassed", JSONArray(d.policies.takeLast(4)))
+            if (d.retirements.isNotEmpty()) put("retirements", JSONObject().put("count", d.retirements.size).put("examples", JSONArray(d.retirements.takeLast(3))))
         }
         val prompt = "Brief the Creator on what happened while they were away, in 3 to 5 sentences of plain text " +
             "(no lists, no markdown). Lead with the most important change. Facts: $facts World: ${contextJson(c)}"
@@ -269,6 +273,17 @@ object GeminiChat {
         put("finishedWorks", JSONArray().apply { w.works.take(8).forEach { put(JSONObject().put("id", it.commandId).put("title", it.title).put("kind", it.kind)) } })
         put("recentEvents", JSONArray(w.recentEvents.takeLast(5)))
         if (c.preferences.isNotEmpty()) put("creatorPreferences", JSONArray(c.preferences.take(10)))
+        w.civic?.let { v ->
+            put("civic", JSONObject().apply {
+                v.government?.let { put("government", it) }
+                v.leader?.let { put("leader", it) }
+                v.seat?.let { put("seatOfGovernment", it) }
+                if (v.policies.isNotEmpty()) put("policies", JSONArray(v.policies))
+                if (v.towns.isNotEmpty()) put("towns", JSONArray(v.towns))
+                put("library", v.library)
+                if (v.elderCount > 0) put("hallOfElders", JSONObject().put("count", v.elderCount).put("notable", JSONArray(v.elders)))
+            })
+        }
     }
 
     private const val RULES = """
@@ -284,7 +299,8 @@ Choose actionType:
 - COMMISSION: the Creator wants the people, as a project, to research a REAL-WORLD topic or produce a practical deliverable ("have the people research...", "commission a report/guide/outline/plan/code on...", "magpagawa ng report tungkol sa..."). deliverable = report, guide, outline, plan, checklist, summary, tutorial or code; topic = the real-world subject in a few words.
 - ANSWER: the Creator asks you directly for real-world knowledge that needs a substantive, structured answer now (explain, how to, compare, summarize, give me steps, quick guide, "paano...", "ano ang..."). reply = ONE short in-character sentence presenting it (the full answer is written separately); topic = the question in a few words. Questions about the island or its people are CONVERSE.
 - REVISE: change a finished work (workId = its id; critique = what to change).
-When you act, say warmly in the reply that the people begin now. tasteRules: only when the Creator states a lasting taste (e.g. "I love gold trim"), as short imperative rules; otherwise empty.
+When you act, say warmly in the reply that the people begin now; if civic.leader exists, say you carry the word to them by title (the people's own government carries it out).
+The Prophet's Sanctuary is yours; the government sits in its own seat (civic.seatOfGovernment). tasteRules: only when the Creator states a lasting taste (e.g. "I love gold trim"), as short imperative rules; otherwise empty.
 """
 
     fun body(r: com.deanxworld.domain.prophet.ChatRequest): JSONObject = JSONObject().apply {

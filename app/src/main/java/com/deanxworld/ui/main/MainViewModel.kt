@@ -185,6 +185,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun openWork(commandId: Long?) { openCommand.value = commandId }
 
+    /** Phase 6A: the Hall of Elders, a page at a time (never the whole table). */
+    suspend fun elders(limit: Int, offset: Int): List<com.deanxworld.domain.model.Elder> = container.worldRepository.elders(limit, offset)
+    suspend fun elderCount(): Int = container.worldRepository.elderCount()
+
     fun revise(commandId: Long, critique: String) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.Default) { container.revise(commandId, critique) }

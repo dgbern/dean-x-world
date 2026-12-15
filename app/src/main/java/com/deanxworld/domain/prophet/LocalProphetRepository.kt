@@ -72,6 +72,9 @@ class LocalProphetRepository : ProphetRepository {
         if (trials > 0) {
             parts += "Of $trials prototype trials, ${digest.prototypeSuccesses.size} succeeded; every failure taught us something."
         }
+        digest.civic.takeLast(3).forEach { parts += "$it." }
+        digest.policies.takeLast(2).forEach { parts += "$it." }
+        if (digest.retirements.isNotEmpty()) parts += "${digest.retirements.size} veteran(s) retired to the Hall of Elders, each leaving an apprentice."
         digest.completedCommands.forEach { parts += "Your decree \"${it.text}\" is fulfilled." }
         digest.activeCommands.forEach { parts += "\"${it.command.text}\" is ${it.progressPct}% along." }
         return parts.joinToString(" ")

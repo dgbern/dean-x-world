@@ -37,6 +37,8 @@ data class WorldStateEntity(
     val lastCatchUpDurationMs: Long,
     // v3
     val lastDigestWorldMs: Long,
+    // v7
+    val citizenIdHigh: Long = 0,
 )
 
 @Entity(tableName = "role")
@@ -68,6 +70,12 @@ data class CitizenEntity(
     val scaleStyle: ScaleStyle,
     val parentCitizenAId: Long?,
     val parentCitizenBId: Long?,
+    // v7
+    val surname: String = "",
+    val birthWorldMs: Long = Long.MIN_VALUE,
+    val mentorId: Long? = null,
+    val mentorName: String? = null,
+    val catchUpLevel: Int = 0,
 )
 
 @Entity(tableName = "tech_state")
@@ -215,4 +223,63 @@ data class BuildingRemodelEntity(
     val status: RemodelStatus,
     val createdAtWorldMs: Long,
     val completedAtWorldMs: Long?,
+)
+
+// ---- v7: Phase 6A civic life ----
+
+@Entity(tableName = "government")
+data class GovernmentEntity(
+    @PrimaryKey val id: Int = 1,
+    val form: String,
+    val leaderId: Long?,
+    val leaderName: String,
+    val formedAtWorldMs: Long,
+    val formSinceWorldMs: Long,
+    val leaderSinceWorldMs: Long,
+    val nextElectionWorldMs: Long?,
+    val lastPolicyWorldMs: Long,
+)
+
+@Entity(tableName = "civic_work")
+data class CivicWorkEntity(
+    @PrimaryKey val key: String,
+    val name: String,
+    val status: String,
+    val projectId: Long?,
+    val proposedAtWorldMs: Long,
+    val establishedAtWorldMs: Long?,
+)
+
+@Entity(tableName = "policy")
+data class PolicyEntity(
+    @PrimaryKey val key: String,
+    val name: String,
+    val summary: String,
+    val form: String,
+    val passedAtWorldMs: Long,
+)
+
+@Entity(tableName = "lesson", primaryKeys = ["techId", "cause"])
+data class LessonEntity(
+    val techId: String,
+    val cause: String,
+    val failures: Int,
+    val firstWorldMs: Long,
+    val lastWorldMs: Long,
+)
+
+@Entity(tableName = "elder", indices = [Index("retiredAtWorldMs")])
+data class ElderEntity(
+    @PrimaryKey val id: Long,
+    val name: String,
+    val surname: String,
+    val roleId: String,
+    val level: Int,
+    val birthWorldMs: Long,
+    val retiredAtWorldMs: Long,
+    val mentorId: Long?,
+    val mentorName: String?,
+    val apprenticeId: Long?,
+    val apprenticeName: String?,
+    val ledAs: String?,
 )

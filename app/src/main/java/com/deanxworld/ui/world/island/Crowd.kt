@@ -17,7 +17,7 @@ import kotlin.math.sqrt
 enum class Activity { IDLE, BUILD, CARRY, THINK, STORY, CODE, GEAR, TEND, READ, LOOK }
 
 /** The kinds of place a role likes to roam between. */
-enum class Beat { NATURE, CIVIC, BUILD, CULTURE, TECH, STUDY }
+enum class Beat { NATURE, CIVIC, BUILD, CULTURE, TECH, STUDY, LIBRARY }
 
 /** A place worth walking to, with a phrase for the inspector ("Exploring the coast"). */
 class Spot(val x: Float, val y: Float, val beat: Beat, val label: String, val activity: Activity? = null)
@@ -196,7 +196,14 @@ class RoamContext(val town: Town) {
                 Kind.STATUE, Kind.OBELISK, Kind.ARCH, Kind.ZEN_STONE -> add(Beat.CULTURE, x, y, "Reflecting at the ${s.title.lowercase()}")
                 Kind.TEMPLE, Kind.STANDING_STONES -> { add(Beat.CULTURE, x, y + 4f, "Gathering at the Sanctuary plaza"); add(Beat.CIVIC, x, y + 4f, "Keeping the Sanctuary plaza") }
                 Kind.CAMPFIRE -> add(Beat.CULTURE, x, y, "Telling stories by the fire")
-                Kind.LIBRARY, Kind.CAIRN, Kind.SCROLL_HALL -> { add(Beat.STUDY, x, y, "Reading in the ${s.title}"); add(Beat.CULTURE, x, y, "Recording stories in the ${s.title}") }
+                Kind.LIBRARY, Kind.CAIRN, Kind.SCROLL_HALL -> {
+                    add(Beat.STUDY, x, y, "Reading in the ${s.title}"); add(Beat.CULTURE, x, y, "Recording stories in the ${s.title}")
+                    // Phase 6A: Builders, Engineers and Thinkers drop in to consult the people's memory.
+                    if (s.civicKey == "LIBRARY") add(Beat.LIBRARY, x, y, if (s.title == "Grand Library") "Studying past failures in the Grand Library" else "Consulting the Knowledge Archive")
+                }
+                Kind.HARBOR -> { add(Beat.NATURE, x, y, "Watching the boats at the harbor"); add(Beat.BUILD, x, y, "Mending nets at the harbor") }
+                Kind.MUSEUM -> add(Beat.CULTURE, x, y, "Touring the National Museum")
+                Kind.SEAT -> add(Beat.CIVIC, x, y + 4f, "Attending the assembly at the ${s.title}")
                 Kind.UNIVERSITY, Kind.LAB, Kind.THINKERS_TENT -> add(Beat.STUDY, x, y, "Studying at the ${s.title}")
                 Kind.OBSERVATORY -> { add(Beat.STUDY, x, y, "Watching the sky"); add(Beat.NATURE, x, y, "Watching the sky") }
                 Kind.WORKBENCH, Kind.KILN, Kind.FORGE -> add(Beat.BUILD, x, y, "Working at the ${s.title.lowercase()}")
@@ -270,13 +277,13 @@ class RoamContext(val town: Town) {
     }
 
     fun job(beat: Beat, u: Float): Spot? {
-        val b = when (beat) { Beat.NATURE, Beat.STUDY -> Beat.CIVIC; else -> beat }
+        val b = when (beat) { Beat.NATURE, Beat.STUDY, Beat.LIBRARY -> Beat.CIVIC; else -> beat }
         val l = jobs[b] ?: jobs[Beat.CIVIC] ?: return null
         return l[(u * l.size).toInt().coerceIn(0, l.lastIndex)]
     }
 
     fun pick(beat: Beat, u: Float): Spot? {
-        val l = spots[beat] ?: spots.values.firstOrNull { it.isNotEmpty() } ?: return null
+        val l = spots[beat] ?: (if (beat == Beat.LIBRARY) spots[Beat.STUDY] else null) ?: spots.values.firstOrNull { it.isNotEmpty() } ?: return null
         return l[(u * l.size).toInt().coerceIn(0, l.lastIndex)]
     }
 }
@@ -292,11 +299,14 @@ object Crowd {
     fun beatsFor(roleId: String): List<Beat> = when {
         roleId in OBSERVERS -> listOf(Beat.NATURE, Beat.NATURE, Beat.STUDY)
         roleId in TENDERS -> listOf(Beat.CIVIC, Beat.CIVIC, Beat.CULTURE)
-        roleId in HAULERS || roleId == SynthesisCatalog.MEGASTRUCTURE_BUILDER -> listOf(Beat.BUILD, Beat.BUILD, Beat.TECH)
+        roleId in HAULERS || roleId == SynthesisCatalog.MEGASTRUCTURE_BUILDER -> now(listOf(Beat.BUILD, Beat.BUILD, Beat.TECH))
         roleId in STORYTELLERS -> listOf(Beat.CULTURE, Beat.CULTURE, Beat.STUDY)
-        roleId in CODERS || "ENGINEER" in roleId || roleId == SynthesisCatalog.ROCKET_SCIENTIST || roleId == SynthesisCatalog.CHEMIST -> listOf(Beat.TECH, Beat.TECH, Beat.BUILD)
-        else -> listOf(Beat.STUDY, Beat.STUDY, Beat.CULTURE)
+        roleId in CODERS || "ENGINEER" in roleId || roleId == SynthesisCatalog.ROCKET_SCIENTIST || roleId == SynthesisCatalog.CHEMIST -> now(listOf(Beat.TECH, Beat.TECH, Beat.BUILD))
+        else -> now(listOf(Beat.STUDY, Beat.STUDY, Beat.CULTURE))
     }
+
+    /** Phase 6A: now and then (one errand in seven), a visit to the Library. Their favourite beat stays first. */
+    private fun now(base: List<Beat>) = base + base + Beat.LIBRARY
 
     /** What they do when they arrive somewhere on their beat. */
     fun beatActivity(beat: Beat, roleId: String): Activity = when (beat) {
@@ -306,6 +316,7 @@ object Crowd {
         Beat.CULTURE -> if (roleId in STORYTELLERS) Activity.STORY else Activity.THINK
         Beat.TECH -> if (roleId in CODERS) Activity.CODE else Activity.GEAR
         Beat.STUDY -> if (roleId in STORYTELLERS) Activity.STORY else Activity.READ
+        Beat.LIBRARY -> Activity.READ
     }
 
     private fun districtOf(z: Zone) = when (z) {
