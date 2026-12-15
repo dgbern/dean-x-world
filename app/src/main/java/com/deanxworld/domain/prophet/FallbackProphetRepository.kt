@@ -51,6 +51,9 @@ class FallbackProphetRepository(
     override suspend fun compose(request: ArtifactRequest): ArtifactDraft =
         attempt("compose", { it.compose(request) }, { local.compose(request) })
 
+    override suspend fun converse(request: ChatRequest): ChatReply =
+        attempt("chat", { it.converse(request) }, { local.converse(request) })
+
     override suspend fun extractPreferences(critique: String, subject: String, existing: List<String>): List<String> =
         attempt("preferences", { it.extractPreferences(critique, subject, existing) }, { local.extractPreferences(critique, subject, existing) })
 }

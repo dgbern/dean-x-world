@@ -1,0 +1,65 @@
+package com.deanxworld.domain.prophet
+
+import com.deanxworld.domain.model.Motif
+
+/** Phase 5.2: one turn of the conversation, as the Prophet sees it. */
+data class ChatTurn(val fromCreator: Boolean, val text: String)
+
+/** A citizen the Prophet can talk about. [doing] is in plain words, e.g. "Researching Steam Power (40%)". */
+data class CitizenFact(val name: String, val role: String, val level: Int, val doing: String, val style: String)
+
+/** A building that can be remodeled. [key]: SANCTUARY, RESEARCH_HUB, ARCHIVE, MAKER_YARDS or LANDMARK:<projectId>. */
+data class BuildingFact(
+    val key: String,
+    val name: String,
+    /** Other words the Creator might use for it, lowercase (e.g. "sanctuary", "santuwaryo"). */
+    val aliases: List<String>,
+    val motif: Motif? = null,
+    val tier: Int = 0,
+    /** A remodel in progress: its motif and percent done. */
+    val remodeling: Pair<Motif, Int>? = null,
+)
+
+/** A finished work the Creator may want revised. */
+data class WorkFact(val commandId: Long, val title: String, val kind: String)
+
+/** The live world, compact enough for every chat turn (DESIGN.md §8). */
+data class LiveWorld(
+    val context: ProphetContext,
+    val season: String,
+    /** e.g. "Research: Steam Power 40%", "Remodel: Prophet's Sanctuary as Palace 12%". */
+    val activeProjects: List<String>,
+    val activeDecrees: List<String>,
+    val notable: List<CitizenFact>,
+    /** Citizens the Creator named in this message. */
+    val mentioned: List<CitizenFact>,
+    val buildings: List<BuildingFact>,
+    val beautyTier: Int,
+    val works: List<WorkFact>,
+    /** The last few chronicle lines, newest last. */
+    val recentEvents: List<String>,
+)
+
+data class ChatRequest(val text: String, val history: List<ChatTurn>, val world: LiveWorld)
+
+/** What the Prophet decided to do with the Creator's words. */
+sealed interface ChatAction {
+    val type: String
+    data object Converse : ChatAction { override val type = "CONVERSE" }
+    data class Remodel(val targetKey: String, val targetName: String, val motif: Motif, val projectTitle: String?) : ChatAction { override val type = "REMODEL" }
+    data object Beautify : ChatAction { override val type = "BEAUTIFY" }
+    data class Build(val structure: String) : ChatAction { override val type = "BUILD" }
+    data class Research(val techId: String, val techName: String) : ChatAction { override val type = "RESEARCH" }
+    data class Create(val form: String, val topic: String) : ChatAction { override val type = "CREATE" }
+    data class Revise(val commandId: Long, val critique: String) : ChatAction { override val type = "REVISE" }
+}
+
+data class ChatReply(
+    val reply: String,
+    val action: ChatAction,
+    /** Lasting taste the Creator expressed, as short rules; usually empty. */
+    val tasteRules: List<String> = emptyList(),
+    val summary: String? = null,
+    /** "GEMINI" or "LOCAL". */
+    val source: String,
+)

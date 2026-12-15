@@ -74,7 +74,7 @@ class Migration3To4Test {
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, com.deanxworld.data.db.MIGRATION_4_5).build()
         try {
             val repo = WorldRepositoryImpl(db)
             val commands = CommandRepositoryImpl(db)

@@ -49,6 +49,12 @@ data class MainUiState(
     val notice: String? = null,
     // Phase 5: decreed buildings on the island, by project id, with their latest work.
     val landmarkWorks: Map<Long, com.deanxworld.ui.world.island.LandmarkWork> = emptyMap(),
+    // Phase 5.2: the conversation with the Prophet and building remodels.
+    val messages: List<com.deanxworld.domain.model.ProphetMessage> = emptyList(),
+    val remodels: List<com.deanxworld.domain.model.BuildingRemodel> = emptyList(),
+    val chatOpen: Boolean = false,
+    /** The Prophet's latest reply, shown above the input bar while the chat sheet is closed. */
+    val lastProphet: com.deanxworld.domain.model.ProphetMessage? = null,
 )
 
 /** Drives the whole app: offline catch-up on start, live ticks, the digest, decrees and finished works. */
@@ -59,6 +65,8 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val sending = MutableStateFlow(false)
     private val openCommand = MutableStateFlow<Long?>(null)
     private val notice = MutableStateFlow<String?>(null)
+    private val chatOpen = MutableStateFlow(false)
+    private val lastProphet = MutableStateFlow<com.deanxworld.domain.model.ProphetMessage?>(null)
     private var digestShownThisLaunch = false
 
     val prophetStatus: StateFlow<ProphetStatus> = container.prophet.status
@@ -85,11 +93,18 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         container.worldRepository.observeRecentEvents(CHRONICLE_LIMIT),
         container.commandRepository.observeRecent(COMMAND_LIMIT),
         container.commandRepository.observePreferences(),
-        combine(openCommand, openArtifacts, landmarkNames) { id, a, n -> Triple(id, a, n) },
-    ) { base, events, commands, prefs, open ->
+        combine(
+            combine(openCommand, openArtifacts, landmarkNames) { id, a, n -> Triple(id, a, n) },
+            container.chatRepository.observeMessages(CHAT_LIMIT),
+            container.chatRepository.observeRemodels(),
+            chatOpen,
+            lastProphet,
+        ) { open, msgs, rem, chat, last -> Chat(open, msgs, rem, chat, last) },
+    ) { base, events, commands, prefs, c ->
         base.copy(
             events = events, commands = commands, preferences = prefs,
-            openCommandId = open.first, openArtifacts = open.second, landmarkWorks = open.third,
+            openCommandId = c.open.first, openArtifacts = c.open.second, landmarkWorks = c.open.third,
+            messages = c.messages, remodels = c.remodels, chatOpen = c.chatOpen, lastProphet = c.last,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 
@@ -120,21 +135,38 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private data class Chat(
+        val open: Triple<Long?, List<Artifact>, Map<Long, com.deanxworld.ui.world.island.LandmarkWork>>,
+        val messages: List<com.deanxworld.domain.model.ProphetMessage>,
+        val remodels: List<com.deanxworld.domain.model.BuildingRemodel>,
+        val chatOpen: Boolean,
+        val last: com.deanxworld.domain.model.ProphetMessage?,
+    )
+
+    /** Phase 5.2: every word to the Prophet is a conversation turn; actions launch from it. */
     fun issue(text: String) {
         if (text.isBlank() || sending.value) return
         sending.value = true
+        lastProphet.value = null
         viewModelScope.launch {
             try {
-                val r = withContext(Dispatchers.Default) { container.issueCommand(text) }
-                container.world.value = r.snapshot
-                reply.value = r.command
+                val r = withContext(Dispatchers.Default) { container.chat.send(text) }
+                r.snapshot?.let { container.world.value = it }
+                lastProphet.value = r.reply
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice.value = "The Prophet could not answer: ${e.message ?: "unknown error"}"
             } finally {
                 sending.value = false
             }
         }
     }
 
-    fun dismissReply() { reply.value = null }
+    fun dismissReply() { reply.value = null; lastProphet.value = null }
+
+    fun openChat() { chatOpen.value = true; lastProphet.value = null }
+    fun closeChat() { chatOpen.value = false }
 
     fun openDigest() {
         viewModelScope.launch {
@@ -191,6 +223,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         const val LIVE_TICK_MS = 5_000L
         const val CHRONICLE_LIMIT = 300
         const val COMMAND_LIMIT = 50
+        const val CHAT_LIMIT = 200
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

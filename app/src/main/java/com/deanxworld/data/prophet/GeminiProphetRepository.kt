@@ -2,6 +2,8 @@ package com.deanxworld.data.prophet
 
 import com.deanxworld.domain.prophet.ArtifactDraft
 import com.deanxworld.domain.prophet.ArtifactRequest
+import com.deanxworld.domain.prophet.ChatReply
+import com.deanxworld.domain.prophet.ChatRequest
 import com.deanxworld.domain.prophet.Decree
 import com.deanxworld.domain.prophet.DigestSummary
 import com.deanxworld.domain.prophet.ProphetContext
@@ -23,37 +25,56 @@ import java.net.URL
 class GeminiProphetRepository(private val apiKey: String) : ProphetRepository {
 
     override suspend fun interpret(text: String, context: ProphetContext): Decree =
-        GeminiProtocol.parseDecree(call(GeminiProtocol.interpretBody(text, context), INTERPRET_TIMEOUT_MS))
+        GeminiProtocol.parseDecree(call(GeminiProtocol.interpretBody(text, context), INTERPRET_TIMEOUT_MS, listOf(LITE)))
 
     override suspend fun brief(digest: DigestSummary, context: ProphetContext): String =
-        call(GeminiProtocol.briefBody(digest, context), BACKGROUND_TIMEOUT_MS).take(1500)
+        call(GeminiProtocol.briefBody(digest, context), BACKGROUND_TIMEOUT_MS, listOf(LITE, FLASH)).take(1500)
 
+    /** Finished works want the stronger model; when its daily quota is spent, Lite writes them. */
     override suspend fun compose(request: ArtifactRequest): ArtifactDraft =
-        GeminiProtocol.parseDraft(call(GeminiProtocol.composeBody(request), COMPOSE_TIMEOUT_MS), request)
+        GeminiProtocol.parseDraft(call(GeminiProtocol.composeBody(request), COMPOSE_TIMEOUT_MS, listOf(FLASH, LITE)), request)
 
     override suspend fun extractPreferences(critique: String, subject: String, existing: List<String>): List<String> =
-        GeminiProtocol.parseRules(call(GeminiProtocol.preferencesBody(critique, subject, existing), BACKGROUND_TIMEOUT_MS))
+        GeminiProtocol.parseRules(call(GeminiProtocol.preferencesBody(critique, subject, existing), BACKGROUND_TIMEOUT_MS, listOf(LITE, FLASH)))
 
-    /** Busy (429/503) answers are retried twice with a short backoff, within the same timeout. */
-    private suspend fun call(body: JSONObject, timeoutMs: Long): String = withTimeout(timeoutMs) {
-        var attempt = 0
-        while (true) {
-            try {
-                return@withTimeout once(body, timeoutMs)
-            } catch (e: BusyException) {
-                if (++attempt > 2) throw e
-                delay(2_000L * attempt)
+    /** Phase 5.2: a chat turn. Fast model, minimal thinking, one quick retry, then the offline Prophet. */
+    override suspend fun converse(request: ChatRequest): ChatReply =
+        GeminiChat.parse(call(GeminiChat.body(request), CHAT_TIMEOUT_MS, listOf(LITE, FLASH), busyRetries = 1), request)
+
+    /**
+     * Tries each model in turn. A model whose daily quota is spent is skipped until its quota
+     * resets (no retries: they only burned minutes in Phase 4). Busy answers (503, per-minute 429)
+     * get a short, bounded retry.
+     */
+    private suspend fun call(body: JSONObject, timeoutMs: Long, models: List<String>, busyRetries: Int = 2): String = withTimeout(timeoutMs) {
+        var last: Exception? = null
+        for (model in models) {
+            val until = exhaustedUntil[model]
+            if (until != null && System.currentTimeMillis() < until) { last = IOException("$model daily quota used up"); continue }
+            var attempt = 0
+            while (true) {
+                try {
+                    return@withTimeout once(model, body, timeoutMs)
+                } catch (e: QuotaException) {
+                    exhaustedUntil[model] = System.currentTimeMillis() + e.retryMs
+                    last = e
+                    break
+                } catch (e: BusyException) {
+                    last = e
+                    if (++attempt > busyRetries) break
+                    delay(1_000L * attempt)
+                }
             }
         }
-        @Suppress("UNREACHABLE_CODE")
-        error("unreachable")
+        throw last ?: IOException("no model")
     }
 
     private class BusyException(message: String) : IOException(message)
+    private class QuotaException(message: String, val retryMs: Long) : IOException(message)
 
-    private suspend fun once(body: JSONObject, timeoutMs: Long): String =
+    private suspend fun once(model: String, body: JSONObject, timeoutMs: Long): String =
         withContext(Dispatchers.IO) {
-            val conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(endpoint(model)).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 8_000
                 readTimeout = timeoutMs.toInt()
@@ -67,8 +88,9 @@ class GeminiProphetRepository(private val apiKey: String) : ProphetRepository {
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                 val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 if (code !in 200..299) {
-                    val msg = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()
-                    val m = "HTTP $code${msg?.let { ": " + it.take(160) } ?: ""}"
+                    val err = runCatching { JSONObject(text).optJSONObject("error") }.getOrNull()
+                    val m = "HTTP $code ($model)${err?.optString("message")?.let { ": " + it.take(120) } ?: ""}"
+                    if (code == 429) quotaRetryMs(err)?.let { throw QuotaException(m, it) }
                     throw if (code == 429 || code == 503) BusyException(m) else IOException(m)
                 }
                 GeminiProtocol.replyText(text)
@@ -78,12 +100,37 @@ class GeminiProphetRepository(private val apiKey: String) : ProphetRepository {
         }
 
     companion object {
-        const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
+        /** The strong model; on the free tier it allows about 20 requests a day. */
+        const val FLASH = "gemini-flash-latest"
+        /** The fast model for chat: about a second per reply with minimal thinking. */
+        const val LITE = "gemini-flash-lite-latest"
+        fun endpoint(model: String) = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+
+        /** Models whose daily quota is spent, until when (wall clock). Shared by every instance. */
+        private val exhaustedUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        /** A per-day quota failure: how long until it resets. Per-minute limits return null (retry soon). */
+        fun quotaRetryMs(err: JSONObject?): Long? {
+            val details = err?.optJSONArray("details") ?: return null
+            var perDay = false
+            var retry = 3_600_000L
+            for (i in 0 until details.length()) {
+                val d = details.optJSONObject(i) ?: continue
+                d.optJSONArray("violations")?.let { v ->
+                    for (j in 0 until v.length()) if (v.optJSONObject(j)?.optString("quotaId")?.contains("PerDay") == true) perDay = true
+                }
+                d.optString("retryDelay").takeIf { it.endsWith("s") }?.dropLast(1)?.toDoubleOrNull()?.let { retry = (it * 1000).toLong() }
+            }
+            return if (perDay) retry.coerceIn(60_000L, 86_400_000L) else null
+        }
+
         /** The user is waiting on the decree bar: past this the offline parser answers instead. */
-        const val INTERPRET_TIMEOUT_MS = 15_000L
+        const val INTERPRET_TIMEOUT_MS = 12_000L
+        /** A chat reply should arrive in a few seconds; past this the offline Prophet answers. */
+        const val CHAT_TIMEOUT_MS = 12_000L
         /** Digest speech and taste rules arrive in the background; nobody waits on them. */
-        const val BACKGROUND_TIMEOUT_MS = 120_000L
+        const val BACKGROUND_TIMEOUT_MS = 60_000L
         /** Finished works can be long; they are written in the background. */
-        const val COMPOSE_TIMEOUT_MS = 240_000L
+        const val COMPOSE_TIMEOUT_MS = 180_000L
     }
 }

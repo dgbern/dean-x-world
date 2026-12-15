@@ -71,6 +71,7 @@ fun WorldTab(
     events: List<SimEvent> = emptyList(),
     onOpenWork: (Long) -> Unit = {},
     landmarkWorks: Map<Long, LandmarkWork> = emptyMap(),
+    remodels: List<com.deanxworld.domain.model.BuildingRemodel> = emptyList(),
 ) {
     val seed = snapshot.world.rngSeed
     // Island once per world; town only when its coarse inputs change; plans whenever the world ticks.
@@ -78,7 +79,7 @@ fun WorldTab(
         value = withContext(Dispatchers.Default) { IslandGenerator.generate(seed) }
     }
     val names = remember(landmarkWorks) { landmarkWorks.mapValues { it.value.title } }
-    val inputs = remember(snapshot, names) { TownInputs.of(snapshot, names) }
+    val inputs = remember(snapshot, names, remodels) { TownInputs.of(snapshot, names, remodels) }
     val built by produceState<Built?>(null, map, inputs) {
         val m = map ?: return@produceState
         value = withContext(Dispatchers.Default) {

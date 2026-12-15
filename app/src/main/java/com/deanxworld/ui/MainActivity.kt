@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     onIssue = viewModel::issue,
                     onDismissReply = viewModel::dismissReply,
+                    onOpenChat = viewModel::openChat,
+                    onCloseChat = viewModel::closeChat,
                     onOpenDigest = viewModel::openDigest,
                     onDismissDigest = viewModel::dismissDigest,
                     onOpenWork = viewModel::openWork,

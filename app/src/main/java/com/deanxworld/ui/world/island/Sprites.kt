@@ -563,7 +563,7 @@ object SpriteFor {
     fun landmark(s: Structure, monumental: Boolean): Sprite =
         landmarkCache.getOrPut("${s.title}|${s.variant}|$monumental") { Landmarks.sprite(s.title, s.variant, monumental) }
 
-    fun of(s: Structure, monumental: Boolean, frame: Int): Sprite? = when (s.kind) {
+    fun of(s: Structure, monumental: Boolean, frame: Int): Sprite? = if (s.motif != null) Motifs.sprite(s.motif, s.tier, s.variant) else when (s.kind) {
         Kind.HUT -> Sprites.HUT
         Kind.COTTAGE -> Sprites.COTTAGE
         Kind.STONE_HOUSE -> Sprites.STONE_HOUSE

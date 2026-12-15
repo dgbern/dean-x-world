@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -89,6 +91,8 @@ fun MainScreen(
     onRevise: (Long, String) -> Unit = { _, _ -> },
     onForgetPreference: (Long) -> Unit = {},
     onDismissNotice: () -> Unit = {},
+    onOpenChat: () -> Unit = {},
+    onCloseChat: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.WORLD) }
     var showDebug by rememberSaveable { mutableStateOf(false) }
@@ -146,7 +150,7 @@ fun MainScreen(
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 } else {
                     when (tab) {
-                        Tab.WORLD -> WorldTab(snapshot, state.events, { onOpenWork(it) }, state.landmarkWorks)
+                        Tab.WORLD -> WorldTab(snapshot, state.events, { onOpenWork(it) }, state.landmarkWorks, state.remodels)
                         Tab.CIVIC -> CivicTab(snapshot)
                         Tab.PROJECTS -> ProjectsTab(snapshot, state.commands, state.preferences, onOpenWork, onForgetPreference)
                         Tab.TECH -> TechTreeTab(snapshot)
@@ -155,10 +159,23 @@ fun MainScreen(
                 }
                 state.digest?.let { DigestCard(it, onDismissDigest, Modifier.align(Alignment.TopCenter).padding(12.dp)) }
             }
-            state.lastReply?.let { ProphetReply(it, onDismissReply) }
+            if (!state.chatOpen) {
+                if (state.sending) {
+                    Listening(Modifier.padding(horizontal = 16.dp))
+                } else {
+                    state.lastProphet?.let { ProphetLine(it, onOpenChat, onDismissReply) }
+                }
+            }
             state.notice?.let { Notice(it, onDismissNotice) }
-            CommandBar(state.sending, onIssue)
+            HorizontalDivider()
+            ChatInput(
+                state.sending, onIssue, Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                leading = { IconButton(onClick = onOpenChat) { Icon(Icons.Filled.Email, "Open the conversation") } },
+            )
         }
+    }
+    if (state.chatOpen && !showDebug) {
+        ProphetChatSheet(state.messages, state.sending, onIssue, { onOpenWork(it) }, onCloseChat)
     }
     // The reader covers the whole screen, above the bars, and handles its own insets.
     if (!showDebug) {
@@ -250,55 +267,28 @@ private fun Bullet(text: String) {
     Text("• $text", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 1.dp))
 }
 
+/** The Prophet's latest words above the input bar; tap to open the whole conversation. */
 @Composable
-private fun ProphetReply(command: ProphetCommand, onDismiss: () -> Unit) {
+private fun ProphetLine(m: com.deanxworld.domain.model.ProphetMessage, onOpenChat: () -> Unit, onDismiss: () -> Unit) {
     Card(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clickable(onClick = onOpenChat),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    if (command.status == CommandStatus.REJECTED) "The Prophet is unsure" else "The Prophet",
-                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                )
-                Text(command.prophetReply, style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("The Prophet", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(6.dp))
+                    m.source?.let { SourceBadge(it) }
+                    actionLabel(m.actionType)?.let {
+                        Spacer(Modifier.width(6.dp))
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Text(m.text, style = MaterialTheme.typography.bodySmall, maxLines = 5)
             }
             TextButton(onClick = onDismiss) { Text("OK") }
-        }
-    }
-}
-
-@Composable
-private fun CommandBar(sending: Boolean, onIssue: (String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    fun send() {
-        if (text.isNotBlank()) {
-            onIssue(text)
-            text = ""
-        }
-    }
-    HorizontalDivider()
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.weight(1f),
-            placeholder = { Text("Decree… \"Research steam power\"") },
-            singleLine = true,
-            shape = RoundedCornerShape(24.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { send() }),
-        )
-        Spacer(Modifier.width(6.dp))
-        if (sending) {
-            CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
-        } else {
-            IconButton(onClick = { send() }, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, "Send decree") }
         }
     }
 }

@@ -39,6 +39,7 @@ import com.deanxworld.ui.common.RoleColors
 import com.deanxworld.ui.world.island.Activity
 import com.deanxworld.ui.world.island.CitizenPlan
 import com.deanxworld.ui.world.island.Beat
+import com.deanxworld.ui.world.island.Motifs
 import com.deanxworld.ui.world.island.Roamer
 import com.deanxworld.ui.world.island.RoamContext
 import com.deanxworld.ui.world.island.Roaming
@@ -111,6 +112,8 @@ class IslandScene(
             it.kind == Kind.TEMPLE || it.kind == Kind.LANDMARK || it.kind == Kind.LAUNCHPAD || it.kind == Kind.FORGE || it.kind == Kind.KILN
     }
     val homes: List<Structure> = town.houses
+    /** Phase 5.2: remodeled buildings, whose arches and windows glow at night. */
+    val remodeled: List<Structure> = town.structures.filter { it.motif != null }
 }
 
 private val WATER = Color(0xFF1F4E8C)
@@ -281,10 +284,10 @@ fun IslandCanvas(
 private fun DrawScope.nightLights(scene: IslandScene, atlas: SpriteAtlas, t: Float, night: Float, vx0: Float, vy0: Float, vx1: Float, vy1: Float) {
     val warm = Color(0xFFFFD27A)
     val cyan = Color(0xFF4DF2FF)
-    for (h in scene.homes) {
+    for (h in scene.homes + scene.remodeled) {
         if (h.x < vx0 || h.x > vx1 || h.y < vy0 || h.y - 20 > vy1) continue
         // Most homes have a lamp on; a few have turned in.
-        if (Hash.unit(h.x.toLong(), h.y, (t / 20f).toInt()) < 0.2f) continue
+        if (h.motif == null && Hash.unit(h.x.toLong(), h.y, (t / 20f).toInt()) < 0.2f) continue
         val sp = SpriteFor.of(h, scene.monumental, 0) ?: continue
         val win = atlas.windows(sp)
         var i = 0
@@ -419,6 +422,13 @@ private fun DrawScope.structure(s: Structure, scene: IslandScene, atlas: SpriteA
         return
     }
     sprite(atlas, sp, s.x, s.y)
+    s.remodelProjectId?.let { remodelWork(sp, s, progressOf(it).coerceIn(0f, 1f), t) }
+    if (s.motif != null) {
+        if (s.kind == Kind.TEMPLE || s.kind == Kind.STANDING_STONES) {
+            drawCircle(Color(0xFFFFC53D).copy(alpha = 0.10f + 0.06f * sin(t * 1.6f)), 9f, Offset(s.x.toFloat(), s.y - 8f))
+        }
+        return
+    }
     when (s.kind) {
         Kind.WINDMILL -> {
             val hub = Offset(s.x.toFloat(), s.y - 8f)
@@ -453,6 +463,40 @@ private fun DrawScope.structure(s: Structure, scene: IslandScene, atlas: SpriteA
         }
         else -> {}
     }
+}
+
+/**
+ * Phase 5.2: a remodel under way. Scaffolding wraps the building, the new motif's outline rises in
+ * gold from the ground as the work progresses, and a small bar shows how far along it is.
+ */
+private fun DrawScope.remodelWork(sp: Sprite, s: Structure, p: Float, t: Float) {
+    val target = s.remodelMotif?.let { Motifs.sprite(it, s.tier + 1, s.variant) }
+    val w = maxOf(sp.w, target?.w ?: 0)
+    val h = maxOf(sp.h, target?.h ?: 0)
+    val x0 = s.x - w / 2f - 1f
+    val x1 = s.x + w / 2f
+    val top = s.y - h - 1f
+    // The new outline, rising.
+    if (target != null) {
+        val shown = (target.h * p).toInt()
+        val gold = Color(0xFFE6B341).copy(alpha = 0.55f)
+        for (row in target.h - shown until target.h) for (col in 0 until target.w) {
+            if (target.px[row * target.w + col] ushr 24 == 0) continue
+            val edge = col == 0 || row == 0 || target.px[row * target.w + col - 1] ushr 24 == 0 ||
+                (col + 1 < target.w && target.px[row * target.w + col + 1] ushr 24 == 0) || target.px[(row - 1) * target.w + col] ushr 24 == 0
+            if (edge) drawRect(gold, Offset(s.x - target.w / 2f + col, s.y - target.h + row.toFloat()), Size(1f, 1f))
+        }
+    }
+    val pole = Color(0xFF9A6A3A)
+    for (px in listOf(x0, (x0 + x1) / 2f, x1)) drawRect(pole, Offset(px, top + 4f), Size(0.6f, s.y - top - 4f))
+    var yy = s.y - 3f
+    while (yy > top + 4f) { drawRect(pole, Offset(x0, yy), Size(x1 - x0 + 0.6f, 0.4f)); yy -= 5f }
+    // Progress bar above.
+    val bw = 16f
+    drawRect(Color(0xFF2A2630).copy(alpha = 0.7f), Offset(s.x - bw / 2 - 0.5f, top - 3.5f), Size(bw + 1f, 2f))
+    drawRect(Color(0xFFE6B341), Offset(s.x - bw / 2, top - 3f), Size(bw * p, 1f))
+    // A hammer glint now and then.
+    if (((t * 2f).toInt() + s.x) % 3 == 0) drawRect(Color(0xFFFFF3C4), Offset(x0 + (t * 7f % (x1 - x0)), top + 6f), Size(1f, 1f))
 }
 
 /** A building rising behind scaffolding: the finished part shows from the ground up. */

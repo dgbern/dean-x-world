@@ -20,9 +20,13 @@ class IssueCommandUseCase(private val session: WorldSession) {
     companion object {
         /** Project title prefix of an island-wide Beautify decree. */
         const val BEAUTIFY_PREFIX = "Beautify: "
+        const val REMODEL_PREFIX = "Remodel: "
     }
 
     data class Result(val command: ProphetCommand, val snapshot: WorldSnapshot)
+
+    /** Phase 5.2: apply a decree the Prophet already understood in conversation. */
+    suspend fun decree(text: String, decree: Decree): Result = session.locked { apply(text, decree) }
 
     suspend operator fun invoke(text: String): Result {
         // Phase 4: the Prophet may be a network call, so ask before taking the world lock;
@@ -43,6 +47,7 @@ class IssueCommandUseCase(private val session: WorldSession) {
         val (intent, subject, techId) = when (decree) {
             is Decree.Research -> Triple(CommandIntent.RESEARCH, decree.techName, decree.techId)
             is Decree.Build -> Triple(CommandIntent.BUILD, decree.structure, null)
+            is Decree.Remodel -> Triple(CommandIntent.REMODEL, decree.title, null)
             is Decree.Beautify -> Triple(CommandIntent.BEAUTIFY, "Beautify ${decree.scope}", null)
             is Decree.Create -> Triple(CommandIntent.CREATE, "${decree.form} about ${decree.topic}", null)
             is Decree.Unknown -> Triple(CommandIntent.UNKNOWN, text.trim(), null)
@@ -76,6 +81,12 @@ class IssueCommandUseCase(private val session: WorldSession) {
                 snapshot = s.copy(projects = s.projects.map { if (it.id == p.id) open else it })
                 projectId = p.id
             }
+            is Decree.Remodel -> {
+                // A remodel reworks what stands: 40% of a new building's work, Builders and Architects first.
+                val (s, p) = DecreePlanner.addProject(snapshot, ProjectKind.CONSTRUCTION, "$REMODEL_PREFIX${decree.title}", revision = true)
+                snapshot = s
+                projectId = p.id
+            }
             is Decree.Unknown -> status = CommandStatus.REJECTED
         }
 
@@ -92,6 +103,15 @@ class IssueCommandUseCase(private val session: WorldSession) {
             completedAtWorldMs = if (status == CommandStatus.COMPLETED) now else null,
         )
         val id = session.commands.insert(command)
+        if (decree is Decree.Remodel && projectId != null) {
+            val done = session.chat.remodels().count { it.targetKey == decree.targetKey && it.status == com.deanxworld.domain.model.RemodelStatus.DONE }
+            session.chat.insertRemodel(
+                com.deanxworld.domain.model.BuildingRemodel(
+                    targetKey = decree.targetKey, targetName = decree.targetName, motif = decree.motif, tier = done + 1,
+                    projectId = projectId, commandId = id, status = com.deanxworld.domain.model.RemodelStatus.ACTIVE, createdAtWorldMs = now,
+                ),
+            )
+        }
         val events = result.events + SimEvent(
             worldTimeMs = now, type = SimEventType.COMMAND_ISSUED, refId = id.toString(),
             message = "Decree: \"${command.text}\" — ${reply}",

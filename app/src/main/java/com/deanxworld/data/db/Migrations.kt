@@ -84,3 +84,24 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         )
     }
 }
+
+/**
+ * Phase 5.2. Adds the conversation with the Prophet and building remodels. Only new tables;
+ * nothing existing is touched.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `prophet_message` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`role` TEXT NOT NULL, `text` TEXT NOT NULL, `source` TEXT, `actionType` TEXT, `commandId` INTEGER, " +
+                "`createdAtWorldMs` INTEGER NOT NULL, `createdAtRealMs` INTEGER NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `building_remodel` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`targetKey` TEXT NOT NULL, `targetName` TEXT NOT NULL, `motif` TEXT NOT NULL, `tier` INTEGER NOT NULL, " +
+                "`projectId` INTEGER NOT NULL, `commandId` INTEGER, `status` TEXT NOT NULL, " +
+                "`createdAtWorldMs` INTEGER NOT NULL, `completedAtWorldMs` INTEGER)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_building_remodel_targetKey` ON `building_remodel` (`targetKey`)")
+    }
+}

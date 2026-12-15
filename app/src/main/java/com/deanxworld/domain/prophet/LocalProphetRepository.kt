@@ -117,7 +117,7 @@ class LocalProphetRepository : ProphetRepository {
                     "each landmark anew. Among them: $team. We did it ${pick(DEDICATIONS)}." + revised,
                 format = ArtifactFormat.PROSE, source = SOURCE,
             )
-            request.intent == CommandIntent.BUILD -> ArtifactDraft(
+            request.intent == CommandIntent.BUILD || request.intent == CommandIntent.REMODEL -> ArtifactDraft(
                 title = "Dedication of the ${request.subject}",
                 content = "The ${request.subject} stands complete in the ${ctx.eraName} era, Year ${ctx.worldYear}. " +
                     "Raised by ${ctx.population} hands for the Creator, ${pick(DEDICATIONS)}. " +

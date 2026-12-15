@@ -32,6 +32,8 @@ class WorldSession(
     val clock: Clock,
     val commands: CommandRepository = CommandRepository.None,
     val prophet: ProphetRepository = LocalProphetRepository(),
+    /** Phase 5.2: the conversation and building remodels. */
+    val chat: com.deanxworld.domain.repository.ChatRepository = com.deanxworld.domain.repository.InMemoryChatRepository(),
 ) {
     private val mutex = Mutex()
 
@@ -73,7 +75,7 @@ class WorldSession(
         for (c in active) {
             val done = when (c.intent) {
                 CommandIntent.RESEARCH -> c.targetTechId in unlocked
-                CommandIntent.BUILD, CommandIntent.CREATE, CommandIntent.REVISE, CommandIntent.BEAUTIFY ->
+                CommandIntent.BUILD, CommandIntent.CREATE, CommandIntent.REVISE, CommandIntent.BEAUTIFY, CommandIntent.REMODEL ->
                     projects[c.projectId]?.status == ProjectStatus.COMPLETED
                 CommandIntent.UNKNOWN -> false
             }
@@ -88,6 +90,11 @@ class WorldSession(
                 ),
             )
             c.targetTechId?.let { focus = focus - it }
+            if (c.intent == CommandIntent.REMODEL) {
+                chat.remodels().filter { it.commandId == c.id && it.status != com.deanxworld.domain.model.RemodelStatus.DONE }.forEach {
+                    chat.updateRemodel(it.copy(status = com.deanxworld.domain.model.RemodelStatus.DONE, completedAtWorldMs = snapshot.world.worldTimeMs))
+                }
+            }
             events += SimEvent(
                 worldTimeMs = snapshot.world.worldTimeMs, type = SimEventType.COMMAND_COMPLETED,
                 refId = c.id.toString(), message = "Decree fulfilled: \"${c.text}\"",

@@ -61,6 +61,23 @@ data class Structure(
     val road: Int = -1,
     val roadPos: Int = 0,
     val district: District? = null,
+    /** Phase 5.2: SANCTUARY, RESEARCH_HUB, ARCHIVE, MAKER_YARDS or LANDMARK:<id> for buildings that can be remodeled. */
+    val remodelKey: String? = null,
+    /** The finished remodel's look and tier (null/0 = original). */
+    val motif: com.deanxworld.domain.model.Motif? = null,
+    val tier: Int = 0,
+    /** A remodel in progress: its project and target motif. */
+    val remodelProjectId: Long? = null,
+    val remodelMotif: com.deanxworld.domain.model.Motif? = null,
+)
+
+/** Phase 5.2: how one building has been remodeled, for [TownInputs]. */
+data class RemodelLook(
+    val motif: com.deanxworld.domain.model.Motif?,
+    val tier: Int,
+    val activeProjectId: Long?,
+    val activeMotif: com.deanxworld.domain.model.Motif?,
+    val name: String,
 )
 
 enum class RoadType { DIRT, STONE }
@@ -90,6 +107,8 @@ data class TownInputs(
     val beautyTier: Int = 0,
     /** The Beautify decree in progress, if any: every role turns to it on the island. */
     val beautifyProjectId: Long? = null,
+    /** Phase 5.2: remodels by building key. */
+    val remodels: Map<String, RemodelLook> = emptyMap(),
 ) {
     data class Decreed(val projectId: Long, val title: String, val builtAtWorldMs: Long?, val styleFlavor: String?)
 
@@ -105,13 +124,26 @@ data class TownInputs(
         const val MAX_BEAUTY = 5
         const val BEAUTIFY_PREFIX = "Beautify: "
 
-        fun of(s: WorldSnapshot, names: Map<Long, String> = emptyMap()): TownInputs {
+        const val REMODEL_PREFIX = "Remodel: "
+
+        fun of(
+            s: WorldSnapshot,
+            names: Map<Long, String> = emptyMap(),
+            remodelRows: List<com.deanxworld.domain.model.BuildingRemodel> = emptyList(),
+        ): TownInputs {
             val unlocked = s.techStates.filter { it.status == TechStatus.UNLOCKED }.map { it.techId }.toSet()
             val pop = s.citizens.size
             val civic = s.citizens.filter { it.roleId == SynthesisCatalog.CIVIC_PLANNER }
             val mono = s.citizens.count { it.scaleStyle == ScaleStyle.MONUMENTAL }
             val userBuilt = s.projects.filter { it.kind == ProjectKind.CONSTRUCTION && it.origin == ProjectOrigin.USER_COMMAND }
-            val (beautify, construction) = userBuilt.partition { it.title.startsWith(BEAUTIFY_PREFIX) }
+            val (beautify, built) = userBuilt.partition { it.title.startsWith(BEAUTIFY_PREFIX) }
+            val construction = built.filter { !it.title.startsWith(REMODEL_PREFIX) }
+            val status = s.projects.associate { it.id to it.status }
+            val looks = remodelRows.groupBy { it.targetKey }.mapValues { (_, rows) ->
+                val done = rows.filter { it.status == com.deanxworld.domain.model.RemodelStatus.DONE || status[it.projectId] == ProjectStatus.COMPLETED }
+                val busy = rows.firstOrNull { it !in done && status[it.projectId] == ProjectStatus.ACTIVE }
+                RemodelLook(done.lastOrNull()?.motif, done.size, busy?.projectId, busy?.motif, rows.last().targetName)
+            }
             fun decreed(p: com.deanxworld.domain.model.Project) =
                 Decreed(p.id, names[p.id] ?: p.title.removePrefix("Build: "), p.completedAtWorldMs, p.styleFlavor)
             return TownInputs(
@@ -132,6 +164,7 @@ data class TownInputs(
                 landmarks = construction.filter { it.status == ProjectStatus.COMPLETED }.map(::decreed),
                 beautyTier = beautify.count { it.status == ProjectStatus.COMPLETED }.coerceAtMost(MAX_BEAUTY),
                 beautifyProjectId = beautify.firstOrNull { it.status == ProjectStatus.ACTIVE }?.id,
+                remodels = looks,
             )
         }
     }
@@ -195,6 +228,30 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
             if (free(x, y, fw, fh, hills)) return x to y
         }
         return null
+    }
+
+    /** Phase 5.2: mark the buildings that can be remodeled, and dress the remodeled ones in their motif. */
+    private fun tagRemodels() {
+        val hubKinds = setOf(Kind.THINKERS_TENT, Kind.SCROLL_HALL, Kind.UNIVERSITY, Kind.LAB)
+        val yardKinds = setOf(Kind.WORKSHOP, Kind.STEAM_WORKS, Kind.FORGE, Kind.KILN, Kind.WORKBENCH)
+        fun firstIndex(pred: (Structure) -> Boolean) = structures.indexOfFirst(pred)
+        val targets = HashMap<String, Int>()
+        firstIndex { (it.kind == Kind.TEMPLE || it.kind == Kind.STANDING_STONES) && it.district == District.SANCTUARY }.takeIf { it >= 0 }?.let { targets["SANCTUARY"] = it }
+        firstIndex { it.kind in hubKinds && it.district == District.RESEARCH_HUB }.takeIf { it >= 0 }?.let { targets["RESEARCH_HUB"] = it }
+        firstIndex { (it.kind == Kind.LIBRARY || it.kind == Kind.CAIRN) && it.district == District.ARCHIVE }.takeIf { it >= 0 }?.let { targets["ARCHIVE"] = it }
+        for (k in yardKinds) {
+            val i = firstIndex { it.kind == k && it.district == District.MAKER_YARDS && !it.scaffold }
+            if (i >= 0) { targets["MAKER_YARDS"] = i; break }
+        }
+        structures.forEachIndexed { i, st -> if (st.kind == Kind.LANDMARK && st.projectId != null) targets["LANDMARK:${st.projectId}"] = i }
+        for ((key, i) in targets) {
+            val look = inp.remodels[key]
+            val st = structures[i]
+            structures[i] = st.copy(
+                remodelKey = key, motif = look?.motif, tier = look?.tier ?: 0,
+                remodelProjectId = look?.activeProjectId, remodelMotif = look?.activeMotif,
+            )
+        }
     }
 
     private fun put(
@@ -597,6 +654,7 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
                 i = j + 1
             }
         }
+        tagRemodels()
         return Town(map, inp, roads, roadType, woodenBridges, structures.sortedBy { it.y }, grounds, wires.toFloatArray(), conduits, districtAt, districtRoad)
     }
 

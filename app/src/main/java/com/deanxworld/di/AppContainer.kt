@@ -34,6 +34,8 @@ class AppContainer(context: Context) {
     val worldRepository: WorldRepository = WorldRepositoryImpl(database)
     private val engine = SimulationEngine()
     val commandRepository: CommandRepository = CommandRepositoryImpl(database)
+    /** Phase 5.2: the conversation with the Prophet and building remodels. */
+    val chatRepository: com.deanxworld.domain.repository.ChatRepository = com.deanxworld.data.repository.ChatRepositoryImpl(database)
     /** Phase 4: Gemini when switched on and keyed, the offline Prophet otherwise or on any failure. */
     val prophetSettings = ProphetSettings(context)
     val prophet = FallbackProphetRepository(
@@ -43,7 +45,7 @@ class AppContainer(context: Context) {
 
     /** Background work that outlives any one screen (finished works, learned preferences). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val session = WorldSession(worldRepository, engine, Clock.SYSTEM, commandRepository, prophet)
+    private val session = WorldSession(worldRepository, engine, Clock.SYSTEM, commandRepository, prophet, chatRepository)
 
     /** The latest world, shared by every screen. Updated by whoever runs a use case. */
     val world = MutableStateFlow<WorldSnapshot?>(null)
@@ -56,6 +58,7 @@ class AppContainer(context: Context) {
     val digest = DigestUseCase(session)
     val artifacts = ArtifactUseCase(session, remoteConfigured = { prophetSettings.enabled() && prophetSettings.apiKey() != null })
     val revise = ReviseUseCase(session)
+    val chat = com.deanxworld.domain.usecase.ChatUseCase(session, issueCommand, revise)
 
     /** Write any finished works that are due. Never blocks the caller; failures fall back locally. */
     fun generateArtifactsInBackground() {

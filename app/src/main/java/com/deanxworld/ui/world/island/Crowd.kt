@@ -351,7 +351,8 @@ object Crowd {
             val p = projects[a.projectId] ?: continue
             if (p.kind != ProjectKind.ARCHIVE || a.citizenId !in projectOf) projectOf[a.citizenId] = a.projectId
         }
-        val byProject = town.structures.filter { it.projectId != null }.groupBy { it.projectId!! }
+        val byProject = town.structures.filter { it.projectId != null }.groupBy { it.projectId!! } +
+            town.structures.filter { it.remodelProjectId != null }.associate { it.remodelProjectId!! to listOf(it) }
         val teamSlot = HashMap<Long, Int>()
         projects.values.sortedBy { it.id }.forEach { teamSlot[it.id] = teamSlot.size }
         // Each team spreads out in a sunflower pattern sized to its headcount, so nobody stacks up.

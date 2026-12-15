@@ -18,6 +18,8 @@ import org.json.JSONObject
 object GeminiProtocol {
     const val SOURCE = "GEMINI"
 
+    val PERSONA_TEXT get() = PERSONA
+
     private const val PERSONA =
         "You are the Prophet, the single voice between the Creator (the user) and a peaceful, post-scarcity " +
             "civilization in a simulation. There is no war, crime, hunger or money; friction is only creative " +
@@ -198,4 +200,141 @@ object GeminiProtocol {
 
     /** Local parser keeps its code forms in sync with Gemini's normalization. */
     val codeForms: Set<String> get() = LocalProphetRepository.CODE_FORMS
+}
+
+/**
+ * Phase 5.2: the conversational Prophet. One request per Creator message: the persona and live
+ * world go in the system instruction, the last turns go in as real chat turns, and the reply is
+ * schema-constrained JSON so an action is never lost in prose.
+ */
+object GeminiChat {
+    val ACTIONS = listOf("CONVERSE", "REMODEL", "BEAUTIFY", "BUILD", "RESEARCH", "CREATE", "REVISE")
+
+    fun worldJson(w: com.deanxworld.domain.prophet.LiveWorld): JSONObject = JSONObject().apply {
+        val c = w.context
+        put("year", c.worldYear); put("season", w.season); put("era", c.eraName); put("population", c.population)
+        put("beautyTier", w.beautyTier)
+        put("roles", JSONObject().apply { c.roleCounts.take(12).forEach { (n, k) -> put(n, k) } })
+        put("activeProjects", JSONArray(w.activeProjects.take(10)))
+        put("activeDecrees", JSONArray(w.activeDecrees.take(6)))
+        put("recentlyKnownTechs", JSONArray(c.unlockedTechNames.takeLast(6)))
+        put("researchableTechs", JSONArray().apply { c.openTechs.take(14).forEach { (id, n) -> put(JSONObject().put("id", id).put("name", n)) } })
+        fun cit(f: com.deanxworld.domain.prophet.CitizenFact) =
+            JSONObject().put("name", f.name).put("role", f.role).put("level", f.level).put("doing", f.doing).put("style", f.style)
+        put("notableCitizens", JSONArray().apply { w.notable.take(6).forEach { put(cit(it)) } })
+        if (w.mentioned.isNotEmpty()) put("citizensNamedByCreator", JSONArray().apply { w.mentioned.take(5).forEach { put(cit(it)) } })
+        put("buildings", JSONArray().apply {
+            w.buildings.forEach { b ->
+                put(JSONObject().put("key", b.key).put("name", b.name).apply {
+                    b.motif?.let { put("motif", it.name).put("tier", b.tier) }
+                    b.remodeling?.let { (m, p) -> put("remodelingInto", m.name).put("remodelPct", p) }
+                })
+            }
+        })
+        put("finishedWorks", JSONArray().apply { w.works.take(8).forEach { put(JSONObject().put("id", it.commandId).put("title", it.title).put("kind", it.kind)) } })
+        put("recentEvents", JSONArray(w.recentEvents.takeLast(5)))
+        if (c.preferences.isNotEmpty()) put("creatorPreferences", JSONArray(c.preferences.take(10)))
+    }
+
+    private const val RULES = """
+Talk with the Creator naturally, like a wise, warm friend: 1-3 short sentences. Use only the live facts below; never invent numbers or names.
+Reply in the Creator's language: English, Filipino/Tagalog, or Taglish (mixed), matching their mix. Call them "Creator" (or "Lumikha" in Tagalog).
+Choose actionType:
+- CONVERSE: questions, status, brainstorming, small talk, or a short clarifying question when the wish is genuinely unclear. No project starts.
+- REMODEL: rebuild an existing building in a motif. targetBuilding = its key from buildings; motif = PALACE, GRAND_HALL, SPIRE, ZEN_PAVILION, CITADEL or MODERN_GLASS. "The sanctuary" alone means key SANCTUARY (the Prophet's Sanctuary); a landmark only when named. If the motif or building is unclear, CONVERSE and ask.
+- BEAUTIFY: improve the whole island/world/town, no single building, only when the Creator clearly means everywhere.
+- BUILD: a new structure (structure = short name).
+- RESEARCH: study a field (techId = an id from researchableTechs).
+- CREATE: write or make a work (form = one word like poem, song, story, essay, program; topic = a few words).
+- REVISE: change a finished work (workId = its id; critique = what to change).
+When you act, say warmly in the reply that the people begin now. tasteRules: only when the Creator states a lasting taste (e.g. "I love gold trim"), as short imperative rules; otherwise empty.
+"""
+
+    fun body(r: com.deanxworld.domain.prophet.ChatRequest): JSONObject = JSONObject().apply {
+        val sys = GeminiProtocol.PERSONA_TEXT + "\n" + RULES.trim() + "\nLive world: " + worldJson(r.world)
+        put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+        val contents = JSONArray()
+        // The API wants turns to alternate, starting with the user.
+        val turns = r.history.takeLast(10).dropWhile { !it.fromCreator }
+        var lastRole = ""
+        for (t in turns + com.deanxworld.domain.prophet.ChatTurn(true, r.text)) {
+            val role = if (t.fromCreator) "user" else "model"
+            if (role == lastRole) {
+                val prev = contents.getJSONObject(contents.length() - 1).getJSONArray("parts").getJSONObject(0)
+                prev.put("text", prev.getString("text") + "\n" + t.text)
+            } else {
+                contents.put(JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", t.text))))
+            }
+            lastRole = role
+        }
+        put("contents", contents)
+        put("generationConfig", JSONObject().apply {
+            put("temperature", 0.7)
+            put("maxOutputTokens", 500)
+            put("responseMimeType", "application/json")
+            put("responseSchema", schema())
+            // Chat must feel instant: Gemini 3 models take a thinking level, not a budget.
+            put("thinkingConfig", JSONObject().put("thinkingLevel", "minimal"))
+        })
+    }
+
+    private fun schema(): JSONObject {
+        fun str(nullable: Boolean = true) = JSONObject().put("type", "STRING").put("nullable", nullable)
+        return JSONObject().put("type", "OBJECT").put("properties", JSONObject().apply {
+            put("reply", str(false))
+            put("actionType", JSONObject().put("type", "STRING").put("enum", JSONArray(ACTIONS)))
+            for (f in listOf("targetBuilding", "motif", "projectTitle", "summary", "structure", "techId", "form", "topic", "critique")) put(f, str())
+            put("workId", JSONObject().put("type", "INTEGER").put("nullable", true))
+            put("tasteRules", JSONObject().put("type", "ARRAY").put("items", JSONObject().put("type", "STRING")))
+        }).put("required", JSONArray(listOf("reply", "actionType")))
+    }
+
+    /**
+     * Turns Gemini's JSON into a reply and a safe action. An action that names something that
+     * doesn't exist becomes CONVERSE (the reply still stands); a missing motif is read from the
+     * Creator's own words when it can be.
+     */
+    fun parse(replyText: String, r: com.deanxworld.domain.prophet.ChatRequest): com.deanxworld.domain.prophet.ChatReply {
+        val o = JSONObject(GeminiProtocol.stripFences(replyText))
+        val reply = o.optString("reply").trim().ifBlank { error("empty reply") }.take(900)
+        fun opt(k: String) = o.optString(k).takeIf { !o.isNull(k) && it.isNotBlank() && it != "null" }?.trim()
+        val w = r.world
+        val action: com.deanxworld.domain.prophet.ChatAction = when (o.optString("actionType").uppercase()) {
+            "REMODEL" -> {
+                val key = opt("targetBuilding")
+                val b = w.buildings.firstOrNull { it.key.equals(key, true) }
+                    ?: key?.let { com.deanxworld.domain.prophet.LocalChat.buildingIn(it, w.buildings) }
+                    ?: com.deanxworld.domain.prophet.LocalChat.buildingIn(r.text, w.buildings)
+                val m = opt("motif")?.let { s -> com.deanxworld.domain.model.Motif.entries.firstOrNull { it.name.equals(s.replace(' ', '_'), true) } }
+                    ?: com.deanxworld.domain.prophet.LocalChat.motifIn(r.text)
+                if (b == null || m == null || b.remodeling != null) com.deanxworld.domain.prophet.ChatAction.Converse
+                else com.deanxworld.domain.prophet.ChatAction.Remodel(b.key, b.name, m, opt("projectTitle")?.take(80))
+            }
+            "BEAUTIFY" -> com.deanxworld.domain.prophet.ChatAction.Beautify
+            "BUILD" -> opt("structure")?.let { com.deanxworld.domain.prophet.ChatAction.Build(it.take(60).replaceFirstChar { c -> c.uppercase() }) }
+                ?: opt("projectTitle")?.let { com.deanxworld.domain.prophet.ChatAction.Build(it.take(60)) }
+                ?: com.deanxworld.domain.prophet.ChatAction.Converse
+            "RESEARCH" -> {
+                val id = opt("techId")?.uppercase()
+                val node = TechCatalog.byId[id] ?: TechCatalog.nodes.firstOrNull { it.name.equals(opt("techId") ?: "", true) }
+                if (node == null || w.context.openTechs.none { it.first == node.id }) com.deanxworld.domain.prophet.ChatAction.Converse
+                else com.deanxworld.domain.prophet.ChatAction.Research(node.id, node.name)
+            }
+            "CREATE" -> {
+                val form = (opt("form") ?: "poem").lowercase().split(Regex("\\s+")).first().take(20)
+                val normalized = if (form in setOf("software", "code", "app", "script", "algorithm", "function")) "program" else form
+                com.deanxworld.domain.prophet.ChatAction.Create(normalized, (opt("topic") ?: "the world").take(120))
+            }
+            "REVISE" -> {
+                val id = if (o.has("workId") && !o.isNull("workId")) o.optLong("workId") else null
+                val work = w.works.firstOrNull { it.commandId == id }
+                if (work == null) com.deanxworld.domain.prophet.ChatAction.Converse
+                else com.deanxworld.domain.prophet.ChatAction.Revise(work.commandId, (opt("critique") ?: r.text).take(400))
+            }
+            else -> com.deanxworld.domain.prophet.ChatAction.Converse
+        }
+        val rules = o.optJSONArray("tasteRules")?.let { a -> (0 until a.length()).map { a.optString(it).trim() } }
+            .orEmpty().filter { it.length in 4..140 }.take(2)
+        return com.deanxworld.domain.prophet.ChatReply(reply, action, rules, opt("summary")?.take(200), GeminiProtocol.SOURCE)
+    }
 }

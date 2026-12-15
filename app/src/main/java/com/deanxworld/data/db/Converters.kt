@@ -44,6 +44,12 @@ class Converters {
     // v3
     @TypeConverter fun commandIntent(v: CommandIntent): String = v.name
     @TypeConverter fun commandIntent(v: String): CommandIntent = CommandIntent.valueOf(v)
+    @TypeConverter fun chatRole(v: com.deanxworld.domain.model.ChatRole): String = v.name
+    @TypeConverter fun chatRole(v: String): com.deanxworld.domain.model.ChatRole = com.deanxworld.domain.model.ChatRole.valueOf(v)
+    @TypeConverter fun motif(v: com.deanxworld.domain.model.Motif): String = v.name
+    @TypeConverter fun motif(v: String): com.deanxworld.domain.model.Motif = com.deanxworld.domain.model.Motif.valueOf(v)
+    @TypeConverter fun remodelStatus(v: com.deanxworld.domain.model.RemodelStatus): String = v.name
+    @TypeConverter fun remodelStatus(v: String): com.deanxworld.domain.model.RemodelStatus = com.deanxworld.domain.model.RemodelStatus.valueOf(v)
     @TypeConverter fun commandStatus(v: CommandStatus): String = v.name
     @TypeConverter fun commandStatus(v: String): CommandStatus = CommandStatus.valueOf(v)
 

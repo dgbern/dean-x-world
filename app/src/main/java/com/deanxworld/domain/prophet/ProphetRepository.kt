@@ -16,6 +16,8 @@ sealed interface Decree {
     }
     /** Phase 5.1: improve the whole island; every role pitches in. */
     data class Beautify(val scope: String, override val reply: String) : Decree
+    /** Phase 5.2: rebuild an existing building in a new motif. */
+    data class Remodel(val targetKey: String, val targetName: String, val motif: com.deanxworld.domain.model.Motif, val title: String, override val reply: String) : Decree
     data class Unknown(override val reply: String) : Decree
 }
 
@@ -76,4 +78,7 @@ interface ProphetRepository {
 
     /** Concise, reusable taste rules hidden in the Creator's critique. */
     suspend fun extractPreferences(critique: String, subject: String, existing: List<String>): List<String>
+
+    /** Phase 5.2: one turn of the conversation: a reply in character and, maybe, an action. */
+    suspend fun converse(request: ChatRequest): ChatReply = LocalChat.reply(request)
 }

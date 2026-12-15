@@ -35,6 +35,22 @@ class IslandDumpTest {
         println("$name: ${town.structures.size} structures, ${town.roads.size} roads, ${town.houses.size} homes")
     }
 
+    /** Every motif at tiers 1-3, on a grass background, for a visual check. */
+    private fun motifSheet() {
+        val sprites = com.deanxworld.domain.model.Motif.entries.flatMap { m -> (1..3).map { com.deanxworld.ui.world.island.Motifs.sprite(m, it) } }
+        val cellW = sprites.maxOf { it.w } + 4
+        val cellH = sprites.maxOf { it.h } + 4
+        val w = cellW * 3
+        val h = cellH * com.deanxworld.domain.model.Motif.entries.size
+        val out = IntArray(w * h) { 0xFF5FA04A.toInt() }
+        sprites.forEachIndexed { i, sp ->
+            val ox = (i % 3) * cellW + (cellW - sp.w) / 2
+            val oy = (i / 3) * cellH + (cellH - sp.h) - 2
+            for (y in 0 until sp.h) for (x in 0 until sp.w) { val c = sp.px[y * sp.w + x]; if (c != 0) out[(oy + y) * w + ox + x] = c }
+        }
+        writePng(File(File("build/island-preview").apply { mkdirs() }, "motifs.png"), out, w, h, 6)
+    }
+
     private fun writePng(f: File, px: IntArray, w: Int, h: Int, scale: Int) {
         val raw = ByteArrayOutputStream()
         for (y in 0 until h * scale) {
@@ -68,6 +84,12 @@ class IslandDumpTest {
         render("dean-era2-minimal", inputs(2, ScaleStyle.MINIMALIST), 1797320969088L)
         render("dean-era5-monumental", inputs(5, ScaleStyle.MONUMENTAL), 1797320969088L)
         render("dean-era2-beauty3", inputs(2, ScaleStyle.MINIMALIST).copy(beautyTier = 3), 1797320969088L)
+        val palace = mapOf(
+            "SANCTUARY" to com.deanxworld.ui.world.island.RemodelLook(com.deanxworld.domain.model.Motif.PALACE, 1, null, null, "Prophet's Sanctuary"),
+            "LANDMARK:39" to com.deanxworld.ui.world.island.RemodelLook(null, 0, 41L, com.deanxworld.domain.model.Motif.SPIRE, "Sanctuary"),
+        )
+        render("dean-era2-palace", inputs(2, ScaleStyle.MINIMALIST).copy(remodels = palace), 1797320969088L)
+        motifSheet()
         render("seed7-era0", inputs(0, ScaleStyle.MINIMALIST).copy(population = 40, civicPlanners = 0, architects = 0), 7L)
     }
 }

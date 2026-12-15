@@ -154,6 +154,7 @@ class ArtifactUseCase(
             CommandIntent.RESEARCH -> "thesis"
             CommandIntent.BUILD -> "dedication"
             CommandIntent.BEAUTIFY -> "civic chronicle"
+            CommandIntent.REMODEL -> "dedication"
             else -> c.subject.substringBefore(" about ").trim().ifEmpty { "poem" }
         }
     }

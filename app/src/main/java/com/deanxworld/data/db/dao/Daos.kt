@@ -119,3 +119,22 @@ interface DivinePreferenceDao {
     @Query("UPDATE divine_preference SET active = :active WHERE id = :id") suspend fun setActive(id: Long, active: Boolean)
     @Query("DELETE FROM divine_preference") suspend fun deleteAll()
 }
+
+@Dao
+interface ProphetMessageDao {
+    @Insert suspend fun insert(item: com.deanxworld.data.db.entity.ProphetMessageEntity): Long
+    @Query("SELECT * FROM prophet_message ORDER BY id DESC LIMIT :limit")
+    suspend fun recent(limit: Int): List<com.deanxworld.data.db.entity.ProphetMessageEntity>
+    @Query("SELECT * FROM prophet_message ORDER BY id DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<com.deanxworld.data.db.entity.ProphetMessageEntity>>
+    @Query("DELETE FROM prophet_message") suspend fun deleteAll()
+}
+
+@Dao
+interface BuildingRemodelDao {
+    @Insert suspend fun insert(item: com.deanxworld.data.db.entity.BuildingRemodelEntity): Long
+    @Update suspend fun update(item: com.deanxworld.data.db.entity.BuildingRemodelEntity)
+    @Query("SELECT * FROM building_remodel ORDER BY id") suspend fun all(): List<com.deanxworld.data.db.entity.BuildingRemodelEntity>
+    @Query("SELECT * FROM building_remodel ORDER BY id") fun observeAll(): Flow<List<com.deanxworld.data.db.entity.BuildingRemodelEntity>>
+    @Query("DELETE FROM building_remodel") suspend fun deleteAll()
+}

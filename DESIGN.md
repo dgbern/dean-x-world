@@ -147,3 +147,27 @@ The World tab shows the civilization as a small pixel-art island, drawn 100% in 
 
 ### G. Performance
 - Island, town and bake take a few ms on the JVM and run on `Dispatchers.Default`; the town is replanned only when its coarse inputs change. On the phone (120 Hz), frames are about 8 to 10 ms median and 12 ms at the 99th percentile with 300 roamers, with no jank. The 7-day catch-up is unchanged (6–10 ms).
+
+## 8. Phase 5.2: The Conversational Prophet
+
+### A. One conversation instead of a command bar
+- The input bar at the bottom of every tab now talks to the Prophet ("Talk to the Prophet…"); its chat icon opens a slide-up sheet over the island with the whole conversation. The Prophet's latest reply shows above the bar; tap it to open the sheet. While waiting: "The Prophet is listening…" with breathing dots. Each Prophet line carries a tiny **Gemini** or **Offline** badge and, when it acted, a label such as "Remodel started".
+- Every turn is stored in Room (`prophet_message`, v5). `ChatUseCase` sends the Prophet the last 10 turns plus a compact **live world**: year, season, era, population, role counts, active projects and decrees with percentages, the 6 most skilled citizens and any citizen the Creator named (role, level, what they are doing right now), remodelable buildings (with motif, tier and any remodel in progress), beauty tier, finished works, the last few chronicle lines, open techs and the Creator's `DivinePreference`s.
+- The Prophet answers in the Creator's language: English, Filipino/Tagalog or Taglish.
+
+### B. Reply and action in one
+- Gemini returns schema-constrained JSON: `reply` (always, in character), `actionType` (CONVERSE, REMODEL, BEAUTIFY, BUILD, RESEARCH, CREATE, REVISE) and optional `targetBuilding`, `motif`, `projectTitle`, `summary`, `structure`, `techId`, `form`, `topic`, `workId`, `critique`, `tasteRules`.
+- `GeminiChat.parse` validates the action against the live world: an unknown building, tech or work turns into CONVERSE (the reply still stands); a missing motif is read from the Creator's own words. Taste rules (at most two per turn, only when the Creator states a lasting taste) become `DivinePreference`s.
+- CONVERSE starts nothing. Every other action goes through the existing decree path (`IssueCommandUseCase.decree`) or `ReviseUseCase`, so projects, drafting, completion and finished works behave exactly as before.
+- **Offline** (`LocalChat`): no network, still warm and in character. It detects English, Tagalog and Taglish; answers status questions ("How is the town doing?", "kumusta ang bayan?") and citizen questions ("Anong ginagawa ni X?") from live data; recognizes remodel ("make the sanctuary a palace", "gawin mong palasyo yung sanctuary"), beautify ("pagandahin ang isla"), build ("magtayo ng …"), research ("pag-aralan ang …"), create ("sumulat ng tula tungkol sa …") and revise phrasing; follows "make it a palace" back to the building last mentioned; and asks a short question when unsure. It never answers with "I did not understand".
+
+### C. REMODEL
+- Remodelable: the Prophet's Sanctuary (`SANCTUARY`; "the sanctuary" alone means this one), the Research Hub, the Great Library / Archive, the Maker Yards, and every decreed landmark (`LANDMARK:<projectId>`).
+- Motifs: PALACE, GRAND_HALL, SPIRE, ZEN_PAVILION, CITADEL, MODERN_GLASS. A remodel is a `CONSTRUCTION` project titled `Remodel: <building> as a <Motif>` costing 40% of a new building, Builders first and Architects as specialists. It is never a new landmark and never counts as Beautify.
+- `building_remodel` (Room v5) stores target key, name, motif, tier, project, command and status. A building's tier is how many of its remodels are done; each completed remodel moves it one tier up (bigger footprint, more trim).
+- On the map: while the work runs, the building wears scaffolding, the new motif's gold outline rises from the ground with the project's progress, and a progress bar floats above it; the crew walks to it. When done, `Motifs` draws the new sprite in code. PALACE, for example: marble wings and columns, lit arched windows, gold trim, corner towers with small domes, a great central dome (gold from tier 3) and pennants. Lit arches and windows glow at night. The inspector card shows the motif, tier, progress and crew, or how to ask for a remodel.
+
+### D. Latency (Phase 4's 100–190 s replies)
+- Cause, measured on 2026-12-15: `gemini-flash-latest` now resolves to a larger Flash model whose **free tier allows 20 requests a day**. Once spent, every call returned 429 and the app retried 429/503 inside 120–240 s timeouts; the same model also thinks by default before answering.
+- Fix: chat uses `gemini-flash-lite-latest` with `thinkingConfig.thinkingLevel = "minimal"` (Gemini 3 models take a level, not `thinkingBudget`; a budget of 0 is rejected with HTTP 400), a short system prompt, at most 500 output tokens, one 1 s retry on 503, and a 12 s cap before the offline Prophet answers. Measured: 1–2 s per reply. A per-day 429 marks that model spent until its quota resets (no retries); finished works try Flash first and fall back to Lite.
+

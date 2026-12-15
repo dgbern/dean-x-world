@@ -18,6 +18,9 @@ import com.deanxworld.domain.model.RootCause
 import com.deanxworld.domain.model.ScaleStyle
 import com.deanxworld.domain.model.SimEventType
 import com.deanxworld.domain.model.TechStatus
+import com.deanxworld.domain.model.ChatRole
+import com.deanxworld.domain.model.Motif
+import com.deanxworld.domain.model.RemodelStatus
 
 @Entity(tableName = "world_state")
 data class WorldStateEntity(
@@ -181,4 +184,30 @@ data class DivinePreferenceEntity(
     val sourceCommandId: Long?,
     val createdAtWorldMs: Long,
     val active: Boolean,
+)
+
+@Entity(tableName = "prophet_message")
+data class ProphetMessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val role: ChatRole,
+    val text: String,
+    val source: String?,
+    val actionType: String?,
+    val commandId: Long?,
+    val createdAtWorldMs: Long,
+    val createdAtRealMs: Long,
+)
+
+@Entity(tableName = "building_remodel", indices = [Index("targetKey")])
+data class BuildingRemodelEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val targetKey: String,
+    val targetName: String,
+    val motif: Motif,
+    val tier: Int,
+    val projectId: Long,
+    val commandId: Long?,
+    val status: RemodelStatus,
+    val createdAtWorldMs: Long,
+    val completedAtWorldMs: Long?,
 )

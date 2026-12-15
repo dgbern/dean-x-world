@@ -169,6 +169,18 @@ object Inspect {
         val tier = town.inputs.beautyTier
         if (tier > 0 && s.kind in BEAUTY_KINDS) rows += "Island beauty" to "Tier $tier of ${TownInputs.MAX_BEAUTY}, from your Beautify decrees"
         if (tier > 0 && s.kind == Kind.LANDMARK) rows += "Dedicated" to "By the Storytellers, with gardens on either side" 
+        // Phase 5.2: remodels.
+        if (s.remodelKey != null) {
+            s.motif?.let { rows += "Remodeled" to "${it.label} · upgrade tier ${s.tier}" }
+            val pid = s.remodelProjectId
+            if (pid != null && s.remodelMotif != null) {
+                rows += "Remodeling" to "Into a ${s.remodelMotif.label} · ${(progress(pid) * 100).toInt()}%"
+                val crew = plans.filter { it.projectId == pid }.mapNotNull { citizens[it.citizenId] }.sortedByDescending { it.skillLevel }
+                if (crew.isNotEmpty()) rows += "Remodel crew" to crew.take(4).joinToString(", ") { it.name } + if (crew.size > 4) " and ${crew.size - 4} more" else ""
+            } else if (s.motif == null) {
+                rows += "Remodel" to "Ask the Prophet, e.g. \"make the ${s.title.removePrefix("The ").lowercase()} a palace\""
+            }
+        }
         return ThingCard(s.title.removeSuffix(" (rising)") + if (s.scaffold) " (rising)" else "", subtitle, rows, work)
     }
 

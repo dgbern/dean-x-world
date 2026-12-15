@@ -36,8 +36,9 @@ import com.deanxworld.data.db.entity.WorldStateEntity
         ProjectEntity::class, AssignmentEntity::class, SimEventEntity::class,
         RoleNeedEntity::class, PrototypeTrialEntity::class, ProphetCommandEntity::class,
         ArtifactEntity::class, DivinePreferenceEntity::class,
+        com.deanxworld.data.db.entity.ProphetMessageEntity::class, com.deanxworld.data.db.entity.BuildingRemodelEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -54,11 +55,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun prophetCommandDao(): ProphetCommandDao
     abstract fun artifactDao(): ArtifactDao
     abstract fun divinePreferenceDao(): DivinePreferenceDao
+    abstract fun prophetMessageDao(): com.deanxworld.data.db.dao.ProphetMessageDao
+    abstract fun buildingRemodelDao(): com.deanxworld.data.db.dao.BuildingRemodelDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
 
         const val NAME = "dean_x_world.db"

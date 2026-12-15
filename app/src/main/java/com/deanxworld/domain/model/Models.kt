@@ -192,6 +192,8 @@ enum class CommandIntent {
     REVISE,
     /** Phase 5.1: an island-wide civic improvement that mobilizes every role. */
     BEAUTIFY,
+    /** Phase 5.2: rebuild an existing structure in a new motif, one tier grander. */
+    REMODEL,
 }
 
 /** Phase 4: where a decree's finished work stands. */
@@ -241,4 +243,45 @@ data class DivinePreference(
     val sourceCommandId: Long?,
     val createdAtWorldMs: Long,
     val active: Boolean = true,
+)
+
+/** Phase 5.2: the look a remodeled building takes on the island. */
+enum class Motif(val label: String) {
+    PALACE("Palace"), GRAND_HALL("Grand Hall"), SPIRE("Spire"), ZEN_PAVILION("Zen Pavilion"),
+    CITADEL("Citadel"), MODERN_GLASS("Modern Glass"),
+}
+
+enum class RemodelStatus { ACTIVE, DONE }
+
+/** Phase 5.2: one remodel of one building. A building's tier is how many of its remodels are DONE. */
+data class BuildingRemodel(
+    val id: Long = 0,
+    /** SANCTUARY, RESEARCH_HUB, ARCHIVE, MAKER_YARDS, or LANDMARK:<projectId>. */
+    val targetKey: String,
+    val targetName: String,
+    val motif: Motif,
+    /** The tier this remodel brings the building to (1 = first remodel). */
+    val tier: Int,
+    val projectId: Long,
+    val commandId: Long?,
+    val status: RemodelStatus,
+    val createdAtWorldMs: Long,
+    val completedAtWorldMs: Long? = null,
+)
+
+enum class ChatRole { CREATOR, PROPHET }
+
+/** Phase 5.2: one line of the conversation with the Prophet. */
+data class ProphetMessage(
+    val id: Long = 0,
+    val role: ChatRole,
+    val text: String,
+    /** For the Prophet's lines: "GEMINI" or "LOCAL". */
+    val source: String? = null,
+    /** CONVERSE, REMODEL, BEAUTIFY, BUILD, RESEARCH, CREATE or REVISE. */
+    val actionType: String? = null,
+    /** The decree this line launched, if any. */
+    val commandId: Long? = null,
+    val createdAtWorldMs: Long,
+    val createdAtRealMs: Long,
 )
