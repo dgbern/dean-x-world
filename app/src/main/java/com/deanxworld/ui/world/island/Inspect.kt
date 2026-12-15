@@ -1,0 +1,173 @@
+package com.deanxworld.ui.world.island
+
+import com.deanxworld.domain.catalog.SynthesisCatalog
+import com.deanxworld.domain.catalog.TechCatalog
+import com.deanxworld.domain.model.Citizen
+import com.deanxworld.domain.model.ScaleStyle
+import com.deanxworld.domain.model.WorldSnapshot
+
+/** A finished decree's work, as the inspector shows it. */
+data class LandmarkWork(val commandId: Long, val title: String, val decree: String, val content: String)
+
+/** The compact card for anything placed on the island. */
+data class ThingCard(
+    val title: String,
+    val subtitle: String,
+    val rows: List<Pair<String, String>>,
+    /** Set for decreed landmarks: opens the Gemini-written work. */
+    val workCommandId: Long? = null,
+)
+
+object Inspect {
+    private val HOMES = listOf(Kind.HUT, Kind.COTTAGE, Kind.STONE_HOUSE, Kind.TOWNHOUSE, Kind.SOLAR_HOUSE, Kind.ECO_TOWER)
+    private val HOME_NAMES = listOf("Hut", "Cottage", "Stone house", "Townhouse", "Solar house", "Eco tower")
+
+    /** The technology that put this kind of thing on the island. */
+    fun techOf(s: Structure, town: Town): String? = when (s.kind) {
+        Kind.HUT, Kind.COTTAGE -> "SHELTER"
+        Kind.STONE_HOUSE -> "ARCHITECTURE"
+        Kind.TOWNHOUSE -> if (town.inputs.has("STEEL_CONSTRUCTION")) "STEEL_CONSTRUCTION" else "ELECTRICITY"
+        Kind.SOLAR_HOUSE -> "ELECTRONICS"
+        Kind.ECO_TOWER -> if (town.inputs.has("FUSION_POWER")) "FUSION_POWER" else "SPACE_HABITATS"
+        Kind.STANDING_STONES -> "GATHERINGS"
+        Kind.TEMPLE, Kind.FOUNTAIN, Kind.OBELISK -> "MASONRY"
+        Kind.THINKERS_TENT -> "SPOKEN_LANGUAGE"
+        Kind.SCROLL_HALL -> "WRITING"
+        Kind.UNIVERSITY -> "UNIVERSITIES"
+        Kind.LAB -> "MODERN_PHYSICS"
+        Kind.CAIRN -> "ORAL_TRADITION"
+        Kind.LIBRARY -> if (s.variant == 1) "PRINTING" else "ARCHIVES"
+        Kind.WORKBENCH -> "STONE_TOOLS"
+        Kind.KILN -> "POTTERY_KILNS"
+        Kind.FORGE -> "METALLURGY"
+        Kind.STEAM_WORKS -> "STEAM_POWER"
+        Kind.WORKSHOP -> "ELECTRIC_MOTORS"
+        Kind.TEST_FRAME -> "WHEEL"
+        Kind.TEST_STAND -> "STEEL_CONSTRUCTION"
+        Kind.CAMPFIRE -> "FIRE_MASTERY"
+        Kind.WINDMILL, Kind.WATERWHEEL -> "MECHANICS"
+        Kind.OBSERVATORY -> "ASTRONOMY"
+        Kind.STREETLIGHT -> "ELECTRICITY"
+        Kind.POWER_POLE -> if (town.inputs.has("ELECTRIC_GRID")) "ELECTRIC_GRID" else "ELECTRICITY"
+        Kind.SERVER_TOWER -> "COMPUTING"
+        Kind.FUSION_PLANT -> "FUSION_POWER"
+        Kind.LAUNCHPAD -> "ROCKETRY"
+        Kind.MEGASTRUCTURE -> if (s.variant == 1) "SPACE_ELEVATOR" else "MEGASTRUCTURES"
+        Kind.PARK, Kind.FLOWERS, Kind.BENCH -> if (town.inputs.has("CIVIC_PLANNING")) "CIVIC_PLANNING" else "GATHERINGS"
+        Kind.STATUE, Kind.ARCH, Kind.ZEN_STONE -> "ARCHITECTURE"
+        Kind.BRIDGE -> if (town.woodenBridges) "SHELTER" else "MASONRY"
+        Kind.TREE, Kind.LANDMARK, Kind.SITE -> null
+    }
+
+    /** Which roles look after this kind of place. */
+    private fun keeperBeat(k: Kind): Beat? = when (k) {
+        Kind.PARK, Kind.FOUNTAIN, Kind.FLOWERS, Kind.BENCH, Kind.BRIDGE, Kind.TREE -> Beat.CIVIC
+        Kind.STATUE, Kind.OBELISK, Kind.ARCH, Kind.ZEN_STONE, Kind.TEMPLE, Kind.STANDING_STONES, Kind.CAMPFIRE -> Beat.CULTURE
+        Kind.WORKBENCH, Kind.KILN, Kind.FORGE, Kind.STEAM_WORKS -> Beat.BUILD
+        Kind.WORKSHOP, Kind.TEST_FRAME, Kind.TEST_STAND, Kind.SERVER_TOWER, Kind.LAUNCHPAD, Kind.FUSION_PLANT,
+        Kind.WINDMILL, Kind.WATERWHEEL, Kind.POWER_POLE, Kind.STREETLIGHT, Kind.MEGASTRUCTURE -> Beat.TECH
+        Kind.SCROLL_HALL, Kind.UNIVERSITY, Kind.LAB, Kind.LIBRARY, Kind.CAIRN, Kind.THINKERS_TENT, Kind.OBSERVATORY -> Beat.STUDY
+        else -> null
+    }
+
+    private fun names(cs: List<Citizen>, max: Int = 3): String {
+        if (cs.isEmpty()) return ""
+        val shown = cs.take(max).joinToString(", ") { it.name }
+        return if (cs.size > max) "$shown and ${cs.size - max} more" else shown
+    }
+
+    private fun styleWord(s: ScaleStyle) = s.name.lowercase().replaceFirstChar { it.uppercase() }
+
+    fun card(
+        s: Structure,
+        town: Town,
+        snap: WorldSnapshot,
+        plans: Collection<CitizenPlan>,
+        works: Map<Long, LandmarkWork>,
+        progress: (Long) -> Float,
+    ): ThingCard {
+        val rows = ArrayList<Pair<String, String>>()
+        val tech = techOf(s, town)?.let { TechCatalog.byId[it] }
+        val citizens = snap.citizens.associateBy { it.id }
+        val taste = styleWord(town.inputs.scale)
+        var work: Long? = null
+        var subtitle = s.detail
+
+        when {
+            s.kind == Kind.LANDMARK || s.kind == Kind.SITE -> {
+                val w = s.projectId?.let { works[it] }
+                val p = snap.projects.firstOrNull { it.id == s.projectId }
+                subtitle = if (s.kind == Kind.LANDMARK) "Monument raised by your decree" else "Your decree, under construction"
+                w?.let { rows += "Decree" to "\"${it.decree}\"" }
+                p?.completedAtWorldMs?.let { rows += "Completed" to com.deanxworld.domain.engine.TimeScale.formatWorld(it) }
+                if (s.kind == Kind.SITE) s.projectId?.let { rows += "Progress" to "${(progress(it) * 100).toInt()}% built" }
+                val builders = if (w != null) {
+                    // The people the work itself names.
+                    snap.citizens.filter { c -> c.name.length > 2 && Regex("\\b${Regex.escape(c.name)}\\b").containsMatchIn(w.content) }
+                } else {
+                    val ids = snap.assignments.filter { it.projectId == s.projectId }.map { it.citizenId }.toSet()
+                    snap.citizens.filter { it.id in ids }.sortedByDescending { it.skillLevel }
+                }
+                if (builders.isNotEmpty()) rows += (if (w != null) "Named builders" else "Builders") to names(builders, 4)
+                rows += "Style" to (p?.styleFlavor ?: "$taste, the people's taste")
+                rows += "Shape" to Landmarks.shapeOf(s.title, s.variant).name.lowercase().replaceFirstChar { it.uppercase() }
+                work = w?.commandId
+            }
+            s.kind in HOMES -> {
+                val tier = HOMES.indexOf(s.kind)
+                rows += "Tier" to "${HOME_NAMES[tier]} · ${tier + 1} of ${HOMES.size}"
+                val res = plans.filter { abs(it.homeX - s.x) < 0.5f && abs(it.homeY - (s.y + 1f)) < 0.5f }.mapNotNull { citizens[it.citizenId] }
+                rows += "Residents" to (names(res, 4).ifEmpty { "Empty for now" })
+                rows += "Style" to "$taste, like most of the town"
+                val nextTier = HOMES.getOrNull(tier + 1)
+                if (nextTier != null) rows += "Next upgrade" to HOME_NAMES[tier + 1] + (techOf(Structure(nextTier, 0, 0, ""), town)?.let { " with ${TechCatalog.byId[it]?.name}" } ?: "")
+            }
+            else -> {
+                if (s.scaffold && s.projectId != null) {
+                    rows += "Progress" to "${(progress(s.projectId) * 100).toInt()}% built"
+                    val ids = snap.assignments.filter { it.projectId == s.projectId }.map { it.citizenId }.toSet()
+                    val team = snap.citizens.filter { it.id in ids }.sortedByDescending { it.skillLevel }
+                    if (team.isNotEmpty()) rows += "Builders" to names(team)
+                } else {
+                    val beat = keeperBeat(s.kind)
+                    val here = s.district?.let { d ->
+                        plans.filter { p -> town.districtAt[d]?.let { (tx, ty) -> abs(p.workX - tx * TILE_PX) < 40 && abs(p.workY - ty * TILE_PX) < 40 } == true && p.projectId != null }
+                    }.orEmpty()
+                    if (here.isNotEmpty()) rows += "Working here" to names(here.mapNotNull { citizens[it.citizenId] }.sortedByDescending { it.skillLevel }) + " (${here.size} in all)"
+                    if (beat != null) {
+                        val keepers = snap.citizens.filter { Crowd.beatsFor(it.roleId).first() == beat }.sortedByDescending { it.skillLevel }
+                        if (keepers.isNotEmpty()) rows += "Kept by" to names(keepers) + " · ${SynthesisCatalog.name(keepers.first().roleId)}s and others"
+                    }
+                }
+                val tierLabel = when (s.kind) {
+                    Kind.LIBRARY -> if (s.variant == 1) "Great Library · printed books" else "Library"
+                    Kind.STANDING_STONES -> "Sanctuary · tier 1 of 2 (stone temple with Masonry)"
+                    Kind.TEMPLE -> "Sanctuary · tier 2 of 2"
+                    Kind.THINKERS_TENT, Kind.SCROLL_HALL, Kind.UNIVERSITY, Kind.LAB ->
+                        "Research Hub · tier ${listOf(Kind.THINKERS_TENT, Kind.SCROLL_HALL, Kind.UNIVERSITY, Kind.LAB).indexOf(s.kind) + 1} of 4"
+                    Kind.TEST_FRAME -> "Test area · tier 1 of 2 (steel stand with Steel Construction)"
+                    Kind.TEST_STAND -> "Test area · tier 2 of 2"
+                    Kind.BRIDGE -> if (town.woodenBridges) "Wooden · becomes stone with Masonry" else "Stone"
+                    else -> null
+                }
+                tierLabel?.let { rows += "Tier" to it }
+                val styleLine = when (s.kind) {
+                    Kind.ZEN_STONE -> "Minimalist: your people favour quiet, simple forms"
+                    Kind.OBELISK, Kind.ARCH, Kind.STATUE -> "Monumental: your people favour grand gestures"
+                    Kind.PARK, Kind.FOUNTAIN, Kind.FLOWERS, Kind.BENCH, Kind.TREE -> "Solarpunk green space, zero pollution"
+                    else -> "$taste, the people's taste"
+                }
+                rows += "Style" to styleLine
+            }
+        }
+        val techLine = when {
+            tech != null -> "${tech.name} · Era ${tech.era} (${TechCatalog.eraName(tech.era)})"
+            s.kind == Kind.LANDMARK || s.kind == Kind.SITE -> "Your decree"
+            else -> null
+        }
+        if (techLine != null) rows.add(0, "Unlocked by" to techLine)
+        return ThingCard(s.title.removeSuffix(" (rising)") + if (s.scaffold) " (rising)" else "", subtitle, rows, work)
+    }
+
+    private fun abs(f: Float) = if (f < 0) -f else f
+}

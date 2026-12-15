@@ -12,15 +12,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -28,58 +33,66 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.deanxworld.domain.catalog.SynthesisCatalog
 import com.deanxworld.domain.engine.TimeScale
-import com.deanxworld.domain.model.CommandStatus
-import com.deanxworld.domain.model.ProphetCommand
 import com.deanxworld.domain.model.ScaleStyle
 import com.deanxworld.domain.model.SimEvent
 import com.deanxworld.domain.model.SimEventType
 import com.deanxworld.domain.model.WorldSnapshot
 import com.deanxworld.ui.common.Dot
 import com.deanxworld.ui.common.RoleColors
-import com.deanxworld.ui.world.island.Activity
+import com.deanxworld.ui.world.island.Baked
 import com.deanxworld.ui.world.island.Bake
 import com.deanxworld.ui.world.island.Crowd
+import com.deanxworld.ui.world.island.Inspect
 import com.deanxworld.ui.world.island.IslandGenerator
-import com.deanxworld.ui.world.island.Kind
+import com.deanxworld.ui.world.island.IslandMap
+import com.deanxworld.ui.world.island.LandmarkWork
+import com.deanxworld.ui.world.island.RoamContext
+import com.deanxworld.ui.world.island.Roamer
+import com.deanxworld.ui.world.island.Roaming
 import com.deanxworld.ui.world.island.Town
 import com.deanxworld.ui.world.island.TownInputs
 import com.deanxworld.ui.world.island.TownPlanner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+private class Built(val town: Town, val baked: Baked, val terrain: ImageBitmap, val ctx: RoamContext)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorldTab(
     snapshot: WorldSnapshot,
-    commands: List<ProphetCommand> = emptyList(),
     events: List<SimEvent> = emptyList(),
     onOpenWork: (Long) -> Unit = {},
-    landmarkNames: Map<Long, String> = emptyMap(),
+    landmarkWorks: Map<Long, LandmarkWork> = emptyMap(),
 ) {
     val seed = snapshot.world.rngSeed
-    // Island once per world; town only when its coarse inputs change; walkers whenever the world ticks.
-    val map by produceState<com.deanxworld.ui.world.island.IslandMap?>(null, seed) {
+    // Island once per world; town only when its coarse inputs change; plans whenever the world ticks.
+    val map by produceState<IslandMap?>(null, seed) {
         value = withContext(Dispatchers.Default) { IslandGenerator.generate(seed) }
     }
-    val inputs = remember(snapshot, landmarkNames) { TownInputs.of(snapshot, landmarkNames) }
-    val built by produceState<Triple<Town, com.deanxworld.ui.world.island.Baked, androidx.compose.ui.graphics.ImageBitmap>?>(null, map, inputs) {
+    val names = remember(landmarkWorks) { landmarkWorks.mapValues { it.value.title } }
+    val inputs = remember(snapshot, names) { TownInputs.of(snapshot, names) }
+    val built by produceState<Built?>(null, map, inputs) {
         val m = map ?: return@produceState
         value = withContext(Dispatchers.Default) {
             val town = TownPlanner(m, inputs).plan()
             val baked = Bake.of(town)
-            Triple(town, baked, Bitmap.createBitmap(baked.px, baked.w, baked.h, Bitmap.Config.ARGB_8888).asImageBitmap())
+            Built(town, baked, Bitmap.createBitmap(baked.px, baked.w, baked.h, Bitmap.Config.ARGB_8888).asImageBitmap(), RoamContext(town))
         }
     }
+    val roaming = remember { Roaming() }
     val scene by produceState<IslandScene?>(null, built, snapshot) {
         val b = built ?: return@produceState
-        value = withContext(Dispatchers.Default) {
-            IslandScene(b.first, b.second, b.third, Crowd.of(snapshot, b.first), inputs.scale == ScaleStyle.MONUMENTAL)
-        }
+        val plans = withContext(Dispatchers.Default) { Crowd.plans(snapshot, b.town) }
+        roaming.update(b.ctx, plans)
+        value = IslandScene(b.town, b.baked, b.terrain, b.ctx, plans, inputs.scale == ScaleStyle.MONUMENTAL)
     }
     val progress = remember(snapshot) {
         snapshot.projects.associate { it.id to if (it.workRequired > 0 && it.workRequired != Long.MAX_VALUE) (it.workDone.toFloat() / it.workRequired).coerceIn(0f, 1f) else 0f }
@@ -88,6 +101,7 @@ fun WorldTab(
         events.any { it.type == SimEventType.PROTOTYPE_FAILED && it.worldTimeMs >= snapshot.world.worldTimeMs - 60 * TimeScale.DAY_MS }
     }
     var picked by remember { mutableStateOf<Picked?>(null) }
+    var followId by remember { mutableStateOf<Long?>(null) }
     var showLegend by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
@@ -98,12 +112,33 @@ fun WorldTab(
                 Text("Shaping the island…", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
             }
         } else {
-            IslandCanvas(sc, { progress[it] ?: 0f }, recentFailure, picked, { picked = it })
+            IslandCanvas(
+                sc, roaming, snapshot.world.worldTimeMs, snapshot.world.timeScale,
+                { progress[it] ?: 0f }, recentFailure, picked, followId,
+                onPick = { p ->
+                    picked = p
+                    if (p !is Picked.Citizen || p.citizenId != followId) followId = null
+                },
+                onUserMove = { followId = null },
+            )
         }
 
         val p = picked
         if (p != null && sc != null) {
-            InspectCard(p, snapshot, sc, progress, commands, onOpenWork, { picked = null }, Modifier.align(Alignment.BottomCenter).padding(10.dp))
+            val mod = Modifier.align(Alignment.BottomCenter).padding(10.dp)
+            when (p) {
+                is Picked.Citizen -> CitizenCard(
+                    p.citizenId, snapshot, roaming, progress, following = followId == p.citizenId,
+                    onFollow = { followId = if (followId == p.citizenId) null else p.citizenId },
+                    onClose = { picked = null; followId = null }, modifier = mod,
+                )
+                is Picked.Thing -> {
+                    val card = remember(p, snapshot, sc, landmarkWorks) {
+                        Inspect.card(p.structure, sc.town, snapshot, sc.plans, landmarkWorks) { progress[it] ?: 0f }
+                    }
+                    ThingCardView(card, onOpenWork, { picked = null }, mod)
+                }
+            }
         } else {
             Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
                 if (showLegend) {
@@ -134,92 +169,89 @@ fun WorldTab(
 }
 
 @Composable
-private fun InspectCard(
-    picked: Picked,
-    snapshot: WorldSnapshot,
-    scene: IslandScene,
-    progress: Map<Long, Float>,
-    commands: List<ProphetCommand>,
-    onOpenWork: (Long) -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier,
-) {
+private fun InspectorShell(modifier: Modifier, content: @Composable () -> Unit) {
     Card(
         modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)),
         elevation = CardDefaults.cardElevation(6.dp),
-    ) {
-        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 6.dp)) {
-            when (picked) {
-                is Picked.Citizen -> {
-                    val w = picked.walker
-                    val c = snapshot.citizens.firstOrNull { it.id == w.citizenId }
-                    val role = snapshot.roles.firstOrNull { it.id == w.roleId }?.name ?: w.roleId
-                    val project = w.projectId?.let { id -> snapshot.projects.firstOrNull { it.id == id } }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Dot(RoleColors.of(w.roleId), 10)
-                        Text(" ${c?.name ?: "Citizen"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onClose) { Text("Close") }
-                    }
-                    Text("$role · Level ${c?.skillLevel ?: "?"}", style = MaterialTheme.typography.bodyMedium)
-                    if (c != null) {
-                        Text(
-                            "Style: ${c.methodStyle.name.lowercase().replaceFirstChar { it.uppercase() }} · ${c.scaleStyle.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    val doing = when (w.activity) {
-                        Activity.BUILD -> "Building"
-                        Activity.CARRY -> "Hauling materials for"
-                        Activity.THINK -> "Thinking through"
-                        Activity.STORY -> "Writing for"
-                        Activity.CODE -> "Writing code for"
-                        Activity.GEAR -> "Engineering"
-                        Activity.READ -> "Studying in"
-                        Activity.TEND -> "Tending the parks and monuments"
-                        Activity.IDLE -> "Resting near the Sanctuary"
-                    }
-                    val task = when {
-                        project == null -> doing
-                        project.workRequired == Long.MAX_VALUE -> "$doing ${project.title}"
-                        else -> "$doing ${project.title} · ${((progress[project.id] ?: 0f) * 100).toInt()}%"
-                    }
-                    Text("Now: $task", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
-                }
-                is Picked.Thing -> {
-                    val s = picked.structure
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(s.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onClose) { Text("Close") }
-                    }
-                    val detail = when {
-                        s.scaffold && s.projectId != null -> "${s.detail} · ${((progress[s.projectId] ?: 0f) * 100).toInt()}% built"
-                        s.district != null -> {
-                            val here = scene.walkers.count { w -> w.projectId != null && snapshot.projects.firstOrNull { it.id == w.projectId }?.let { p ->
-                                com.deanxworld.ui.world.WorldLayout.zoneFor(p.kind, p.requiredRoleId).name == s.district.name
-                            } == true }
-                            "${s.detail}" + if (here > 0) " · $here at work here" else ""
-                        }
-                        else -> s.detail
-                    }
-                    if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (s.kind == Kind.LANDMARK || s.kind == Kind.SITE) {
-                        val cmd = commands.firstOrNull { it.projectId == s.projectId }
-                        if (cmd != null) {
-                            Text("Decree: \"${cmd.text}\"", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
-                            if (cmd.status == CommandStatus.COMPLETED && cmd.artifact != null) {
-                                TextButton(onClick = { onOpenWork(cmd.id) }) { Text("Read its dedication") }
-                            }
-                        }
-                    } else {
-                        Text("", Modifier.padding(bottom = 4.dp))
-                    }
-                }
+    ) { Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 10.dp)) { content() } }
+}
+
+@Composable
+private fun CitizenCard(
+    citizenId: Long,
+    snapshot: WorldSnapshot,
+    roaming: Roaming,
+    progress: Map<Long, Float>,
+    following: Boolean,
+    onFollow: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier,
+) {
+    // The roamer changes every frame; refresh the card twice a second.
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(citizenId) { while (true) { delay(500); tick++ } }
+    val c = snapshot.citizens.firstOrNull { it.id == citizenId }
+    val r: Roamer? = roaming.roamers[citizenId]
+    val roleId = r?.roleId ?: c?.roleId ?: ""
+    val role = snapshot.roles.firstOrNull { it.id == roleId }?.name ?: SynthesisCatalog.name(roleId)
+    val project = r?.projectId?.let { id -> snapshot.projects.firstOrNull { it.id == id } }
+    InspectorShell(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(RoleColors.of(roleId), 10)
+            Text(" ${c?.name ?: "Citizen"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClose) { Text("Close") }
+        }
+        Text("$role · Level ${c?.skillLevel ?: "?"}", style = MaterialTheme.typography.bodyMedium)
+        if (c != null) {
+            Text(
+                "Style: ${c.methodStyle.name.lowercase().replaceFirstChar { it.uppercase() }} · ${c.scaleStyle.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        tick.let { }
+        val now = when {
+            r == null -> ""
+            r.state == Roamer.State.CHAT -> {
+                val other = snapshot.citizens.firstOrNull { it.id == r.partner }
+                val otherRole = other?.let { o -> snapshot.roles.firstOrNull { it.id == o.roleId }?.name }
+                "Exchanging ideas with ${other?.name ?: "a neighbour"}" + (otherRole?.let { " ($it)" } ?: "")
             }
+            else -> r.doing
+        }
+        if (now.isNotEmpty()) Text("Now: $now", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+        val task = when {
+            project == null -> "No project right now: roaming their usual places"
+            project.workRequired == Long.MAX_VALUE -> project.title
+            else -> "${project.title} · ${((progress[project.id] ?: 0f) * 100).toInt()}%"
+        }
+        Text("Assigned: $task", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.padding(top = 6.dp)) {
+            if (following) OutlinedButton(onClick = onFollow) { Text("Stop following") }
+            else FilledTonalButton(onClick = onFollow) { Text("Follow") }
         }
     }
 }
 
-/** Specialist names for the legend-free inspect card (kept for callers that only have a role id). */
-fun roleName(id: String): String = SynthesisCatalog.byId[id]?.name ?: id.lowercase().replaceFirstChar { it.uppercase() }
+@Composable
+private fun ThingCardView(card: com.deanxworld.ui.world.island.ThingCard, onOpenWork: (Long) -> Unit, onClose: () -> Unit, modifier: Modifier) {
+    InspectorShell(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClose) { Text("Close") }
+        }
+        if (card.subtitle.isNotBlank()) {
+            Text(card.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        for ((label, value) in card.rows) {
+            Row(Modifier.padding(vertical = 1.dp)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(104.dp))
+                Text(value, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(end = 8.dp))
+            }
+        }
+        card.workCommandId?.let { id ->
+            FilledTonalButton(onClick = { onOpenWork(id) }, modifier = Modifier.padding(top = 6.dp)) { Text("Read its dedication") }
+        }
+    }
+}

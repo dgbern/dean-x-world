@@ -39,6 +39,8 @@ enum class Kind {
     TREE, PARK, FOUNTAIN, FLOWERS, BENCH, STATUE, OBELISK, ARCH, ZEN_STONE,
     // The Creator's decrees.
     LANDMARK, SITE,
+    // Infrastructure you can tap.
+    BRIDGE,
 }
 
 /**
@@ -543,6 +545,26 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
             if (Hash.unit(map.seed, x, y) < 0.55f) structures += Structure(Kind.TREE, x * TILE_PX + 2 + (Hash.unit(map.seed, y, x) * 4).toInt(), y * TILE_PX + 4, "Forest", variant = x * 31 + y)
         }
 
+        // Bridges: each run of road over a river becomes one tappable bridge.
+        val seenBridge = HashSet<Int>()
+        for ((ri, r) in roads.withIndex()) {
+            var i = 0
+            while (i < r.tiles.size) {
+                if (map[r.tiles[i] % w, r.tiles[i] / w] != Tile.RIVER) { i++; continue }
+                var j = i
+                while (j + 1 < r.tiles.size && map[r.tiles[j + 1] % w, r.tiles[j + 1] / w] == Tile.RIVER) j++
+                val mid = r.tiles[(i + j) / 2]
+                if (seenBridge.add(mid)) {
+                    structures += Structure(
+                        Kind.BRIDGE, (mid % w) * TILE_PX + 2, (mid / w) * TILE_PX + 4,
+                        if (woodenBridges) "Wooden Bridge" else "Stone Bridge",
+                        if (woodenBridges) "Logs lashed across the river" else "Masonry arches over the river",
+                        road = ri, roadPos = (i + j) / 2,
+                    )
+                }
+                i = j + 1
+            }
+        }
         return Town(map, inp, roads, roadType, woodenBridges, structures.sortedBy { it.y }, grounds, wires.toFloatArray(), conduits, districtAt, districtRoad)
     }
 

@@ -37,18 +37,23 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import com.deanxworld.ui.common.RoleColors
 import com.deanxworld.ui.world.island.Activity
+import com.deanxworld.ui.world.island.CitizenPlan
+import com.deanxworld.ui.world.island.Roamer
+import com.deanxworld.ui.world.island.RoamContext
+import com.deanxworld.ui.world.island.Roaming
+import com.deanxworld.domain.engine.TimeScale
+import androidx.compose.runtime.rememberUpdatedState
+import kotlin.math.exp
 import com.deanxworld.ui.world.island.Baked
 import com.deanxworld.ui.world.island.District
 import com.deanxworld.ui.world.island.Hash
 import com.deanxworld.ui.world.island.Kind
-import com.deanxworld.ui.world.island.Pose
 import com.deanxworld.ui.world.island.Sprite
 import com.deanxworld.ui.world.island.SpriteFor
 import com.deanxworld.ui.world.island.Sprites
 import com.deanxworld.ui.world.island.Structure
 import com.deanxworld.ui.world.island.TILE_PX
 import com.deanxworld.ui.world.island.Town
-import com.deanxworld.ui.world.island.Walker
 import java.util.IdentityHashMap
 import kotlin.math.PI
 import kotlin.math.abs
@@ -61,12 +66,20 @@ import kotlin.math.sin
 /** Sprites become ImageBitmaps once, then are drawn with nearest-neighbour filtering. */
 class SpriteAtlas {
     private val cache = IdentityHashMap<Sprite, ImageBitmap>()
+    private val windowCache = IdentityHashMap<Sprite, IntArray>()
     fun of(s: Sprite): ImageBitmap = cache.getOrPut(s) { Bitmap.createBitmap(s.px, s.w, s.h, Bitmap.Config.ARGB_8888).asImageBitmap() }
+    /** Window pixels (pale yellow) as x, y pairs: they light up at night. */
+    fun windows(s: Sprite): IntArray = windowCache.getOrPut(s) {
+        val lit = com.deanxworld.ui.world.island.Palette.of('g')
+        val out = ArrayList<Int>()
+        for (i in s.px.indices) if (s.px[i] == lit) { out += i % s.w; out += i / s.w }
+        out.toIntArray()
+    }
 }
 
 /** What the user tapped. */
 sealed interface Picked {
-    data class Citizen(val walker: Walker) : Picked
+    data class Citizen(val citizenId: Long) : Picked
     data class Thing(val structure: Structure) : Picked
 }
 
@@ -75,7 +88,8 @@ class IslandScene(
     val town: Town,
     val baked: Baked,
     val terrain: ImageBitmap,
-    val walkers: List<Walker>,
+    val ctx: RoamContext,
+    val plans: List<CitizenPlan>,
     val monumental: Boolean,
 ) {
     val shimmerBuckets: List<List<Offset>> = List(4) { b ->
@@ -90,19 +104,39 @@ class IslandScene(
     }
     val testStand: Structure? = town.structures.firstOrNull { it.kind == Kind.TEST_FRAME || it.kind == Kind.TEST_STAND }
     val has = town.inputs::has
+    /** Things that glow after dark. */
+    val lights: List<Structure> = town.structures.filter {
+        it.kind == Kind.CAMPFIRE || it.kind == Kind.STREETLIGHT || it.kind == Kind.SERVER_TOWER || it.kind == Kind.FUSION_PLANT ||
+            it.kind == Kind.TEMPLE || it.kind == Kind.LANDMARK || it.kind == Kind.LAUNCHPAD || it.kind == Kind.FORGE || it.kind == Kind.KILN
+    }
+    val homes: List<Structure> = town.houses
 }
 
 private val WATER = Color(0xFF1F4E8C)
 private val SKIN = Color(0xFFF1C9A0)
 private val LEGS = Color(0xFF3B3F46)
+private val NIGHT = Color(0xFF0A1033)
+
+/** How dark it is (0 day .. 1 deep night) and how warm the dusk glow is, from the time of day. */
+fun nightOf(dayFraction: Float): Pair<Float, Float> {
+    val sun = cos(2f * PI.toFloat() * (dayFraction - 0.5f)) // 1 at noon, -1 at midnight
+    val night = ((0.15f - sun) / 0.55f).coerceIn(0f, 1f)
+    val dusk = (1f - abs(sun - 0.05f) / 0.25f).coerceIn(0f, 1f)
+    return night to dusk
+}
 
 @Composable
 fun IslandCanvas(
     scene: IslandScene,
+    roaming: Roaming,
+    worldTimeMs: Long,
+    timeScale: Int,
     progressOf: (Long) -> Float,
     recentFailure: Boolean,
     selected: Picked?,
+    followId: Long?,
     onPick: (Picked?) -> Unit,
+    onUserMove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val atlas = remember { SpriteAtlas() }
@@ -110,14 +144,41 @@ fun IslandCanvas(
     val clock = remember { mutableFloatStateOf(0f) }
     var scale by remember { mutableFloatStateOf(0f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var canvasSize by remember { mutableStateOf(Size.Zero) }
     // Until the user pans or zooms, keep the town framed even if the canvas is resized.
     var userMoved by remember { mutableStateOf(false) }
     var framedFor by remember { mutableStateOf(Size.Zero) }
-    val pose = remember { Pose() }
+    // The time of day, run on smoothly between world ticks.
+    val shownWorld = remember { longArrayOf(worldTimeMs) }
+    val latestWorld by rememberUpdatedState(worldTimeMs)
+    val latestScale by rememberUpdatedState(timeScale)
+    val following by rememberUpdatedState(followId)
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(roaming) {
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { clock.floatValue = (it - start) / 1_000_000_000f }
+        var last = start
+        while (true) withFrameNanos { now ->
+            val dt = (now - last) / 1_000_000_000f
+            last = now
+            val t = (now - start) / 1_000_000_000f
+            roaming.step(dt, t)
+            // Day/night: advance at the sim's pace and ease toward each new snapshot.
+            val est = shownWorld[0] + (dt.coerceAtMost(0.1f) * 1000f * latestScale).toLong()
+            val gap = latestWorld - est
+            shownWorld[0] = if (abs(gap) > TimeScale.DAY_MS / 2) latestWorld else est + (gap * (dt * 0.8f).coerceAtMost(1f)).toLong()
+            // Follow-cam: glide toward the chosen citizen and zoom in a little.
+            following?.let { id -> roaming.roamers[id] }?.let { r ->
+                if (scale > 0f && canvasSize.width > 0f) {
+                    val a = (1f - exp(-dt * 3.5f))
+                    val wantK = max(scale, canvasSize.width / 640f * 6f).coerceAtMost(canvasSize.width / 64f)
+                    val k = scale + (wantK - scale) * a
+                    val target = Offset(canvasSize.width / 2f - r.x * k, canvasSize.height * 0.4f - (r.y - 3f) * k)
+                    offset = Offset(offset.x + (target.x - offset.x) * a, offset.y + (target.y - offset.y) * a)
+                    scale = k
+                }
+            }
+            clock.floatValue = t
+        }
     }
 
     val worldW = scene.baked.w.toFloat()
@@ -141,6 +202,7 @@ fun IslandCanvas(
                     scale = ns
                     offset = o
                     userMoved = true
+                    if (pan.getDistance() > 2f || zoom != 1f) onUserMove()
                 }
             }
             .pointerInput(scene) {
@@ -152,15 +214,17 @@ fun IslandCanvas(
                         offset = at - (at - offset) * (ns / scale)
                         scale = ns
                         userMoved = true
+                        onUserMove()
                     },
                 ) { tap ->
                     val wx = (tap.x - offset.x) / scale
                     val wy = (tap.y - offset.y) / scale
-                    onPick(pick(scene, wx, wy, scale, clock.floatValue, pose, atlas))
+                    onPick(pick(scene, roaming, wx, wy, scale))
                 }
             },
     ) {
-        if (scale == 0f || (!userMoved && size != framedFor)) {
+        canvasSize = size
+        if (scale == 0f || (!userMoved && size != framedFor && following == null)) {
             framedFor = size
             // Start framed on the town, a little zoomed in.
             scale = size.width / worldW * 2.4f
@@ -169,6 +233,7 @@ fun IslandCanvas(
         }
         val t = clock.floatValue
         val k = scale
+        val (night, dusk) = nightOf(((shownWorld[0] % TimeScale.DAY_MS).toFloat() / TimeScale.DAY_MS))
         drawRect(WATER)
         // Visible world rectangle, for culling.
         val vx0 = -offset.x / k - 24
@@ -176,6 +241,7 @@ fun IslandCanvas(
         val vx1 = (size.width - offset.x) / k + 24
         val vy1 = (size.height - offset.y) / k + 24
         val close = k >= 5f
+        val selectedId = (selected as? Picked.Citizen)?.citizenId
 
         withTransform({ translate(offset.x, offset.y); scale(k, k, Offset.Zero) }) {
             drawImage(scene.terrain, IntOffset.Zero, IntSize(scene.baked.w, scene.baked.h), IntOffset.Zero, IntSize(scene.baked.w, scene.baked.h), filterQuality = FilterQuality.None)
@@ -189,18 +255,85 @@ fun IslandCanvas(
             smoke(scene, t)
             if (recentFailure) scene.testStand?.let { failurePuff(it, t) }
             sky(scene, atlas, t)
-            for (w in scene.walkers) {
-                w.pose(t, pose)
-                if (pose.x < vx0 || pose.x > vx1 || pose.y < vy0 || pose.y > vy1) continue
-                citizen(w, pose, k, close, atlas, t, (selected as? Picked.Citizen)?.walker?.citizenId == w.citizenId)
+            for (r in roaming.roamers.values) {
+                if (r.x < vx0 || r.x > vx1 || r.y < vy0 || r.y > vy1) continue
+                citizen(r, k, close, atlas, t, r.citizenId == selectedId)
             }
+            sparks(roaming, t, close, atlas)
             clouds(t, worldW, worldH, k)
+            if (dusk > 0.01f) drawRect(Color(0xFFFF8A3D).copy(alpha = 0.10f * dusk), Offset.Zero, Size(worldW, worldH))
+            if (night > 0.01f) {
+                drawRect(NIGHT.copy(alpha = 0.48f * night), Offset(-2000f, -2000f), Size(worldW + 4000f, worldH + 4000f))
+                nightLights(scene, atlas, t, night, vx0, vy0, vx1, vy1)
+            }
         }
         labels(scene, text, k, offset)
         (selected as? Picked.Thing)?.structure?.let { s ->
             val c = offset + Offset(s.x * k, (s.y + 2) * k)
             drawCircle(Color.White.copy(alpha = 0.8f), 3f + 2f * sin(t * 4f), c)
         }
+    }
+}
+
+/** After dark: windows, streetlights, fires and the cyan server towers glow. */
+private fun DrawScope.nightLights(scene: IslandScene, atlas: SpriteAtlas, t: Float, night: Float, vx0: Float, vy0: Float, vx1: Float, vy1: Float) {
+    val warm = Color(0xFFFFD27A)
+    val cyan = Color(0xFF4DF2FF)
+    for (h in scene.homes) {
+        if (h.x < vx0 || h.x > vx1 || h.y < vy0 || h.y - 20 > vy1) continue
+        // Most homes have a lamp on; a few have turned in.
+        if (Hash.unit(h.x.toLong(), h.y, (t / 20f).toInt()) < 0.2f) continue
+        val sp = SpriteFor.of(h, scene.monumental, 0) ?: continue
+        val win = atlas.windows(sp)
+        var i = 0
+        while (i + 1 < win.size) {
+            val wx = h.x - sp.w / 2 + win[i] + 0.5f
+            val wy = h.y - sp.h + win[i + 1] + 0.5f
+            drawRect(warm.copy(alpha = night), Offset(wx - 0.5f, wy - 0.5f), Size(1f, 1f))
+            drawCircle(warm.copy(alpha = 0.18f * night), 2f, Offset(wx, wy))
+            i += 2
+        }
+    }
+    for (s in scene.lights) {
+        if (s.x < vx0 || s.x > vx1 || s.y < vy0 || s.y - 30 > vy1) continue
+        val flick = 0.85f + 0.15f * sin(t * 9f + s.x)
+        when (s.kind) {
+            Kind.CAMPFIRE, Kind.FORGE, Kind.KILN -> {
+                val c = Offset(s.x.toFloat(), s.y - 2f)
+                drawCircle(Color(0xFFFF9A2E).copy(alpha = 0.22f * night * flick), 9f, c)
+                drawCircle(Color(0xFFFFC14D).copy(alpha = 0.30f * night * flick), 4f, c)
+            }
+            Kind.STREETLIGHT -> {
+                val c = Offset(s.x.toFloat(), s.y - 6.5f)
+                drawCircle(warm.copy(alpha = 0.9f * night), 0.8f, c)
+                drawCircle(warm.copy(alpha = 0.22f * night), 5f, c + Offset(0f, 3f))
+            }
+            Kind.SERVER_TOWER, Kind.FUSION_PLANT -> {
+                val c = Offset(s.x.toFloat(), s.y - 6f)
+                drawCircle(cyan.copy(alpha = (0.22f + 0.08f * sin(t * 3f + s.x)) * night), 8f, c)
+                for (row in 0 until 5) if (Hash.unit(s.x.toLong(), row, (t * 3f).toInt()) < 0.6f) {
+                    drawRect(cyan.copy(alpha = night), Offset(s.x - 1f, s.y - 11f + row * 2f), Size(2f, 1f))
+                }
+            }
+            Kind.TEMPLE, Kind.LANDMARK -> drawCircle(Color(0xFFFFE6A8).copy(alpha = 0.16f * night), 10f, Offset(s.x.toFloat(), s.y - 6f))
+            Kind.LAUNCHPAD -> for (i in 0 until 4) if (((t * 2).toInt() + i) % 2 == 0) {
+                drawRect(Color(0xFFFF5A5A).copy(alpha = night), Offset(s.x - 7f + i * 4.5f, s.y - 1f), Size(1f, 1f))
+            }
+            else -> {}
+        }
+    }
+}
+
+/** Tiny sparks over two citizens swapping an idea. */
+private fun DrawScope.sparks(roaming: Roaming, t: Float, close: Boolean, atlas: SpriteAtlas) {
+    for (s in roaming.sparks) {
+        val f = s.age / s.life
+        for (i in 0 until 4) {
+            val a = i * 1.57f + t * 6f
+            val r = 1f + f * 2.5f
+            drawRect(Color(0xFFFFE066).copy(alpha = 1f - f), Offset(s.x + cos(a) * r, s.y + sin(a) * r * 0.7f), Size(0.7f, 0.7f))
+        }
+        if (close && f < 0.7f) sprite(atlas, Sprites.ICON_BULB, s.x.toInt() + 2, (s.y - 1f - f * 2f).toInt(), alpha = 1f - f)
     }
 }
 
@@ -443,7 +576,8 @@ private fun DrawScope.clouds(t: Float, worldW: Float, worldH: Float, k: Float) {
     }
 }
 
-private fun DrawScope.citizen(w: Walker, p: Pose, k: Float, close: Boolean, atlas: SpriteAtlas, t: Float, selected: Boolean) {
+private fun DrawScope.citizen(w: Roamer, k: Float, close: Boolean, atlas: SpriteAtlas, t: Float, selected: Boolean) {
+    val p = w
     val color = RoleColors.of(w.roleId)
     val x = floor(p.x)
     val y = floor(p.y)
@@ -463,6 +597,11 @@ private fun DrawScope.citizen(w: Walker, p: Pose, k: Float, close: Boolean, atla
     if (selected) drawRect(Color.White, Offset(x - 2.5f, y - 6.5f), Size(6f, 8f), style = Stroke(0.5f))
     if (p.carrying) sprite(atlas, Sprites.CRATE, x.toInt() + 1, y.toInt() - 5)
     if (!close || !p.working) return
+    if (w.activity == Activity.LOOK) {
+        val showEye = ((t + w.citizenId % 5) % 6f) < 3f
+        if (showEye) sprite(atlas, Sprites.ICON_EYE, x.toInt() + 1, (y - 6f).toInt())
+        return
+    }
 
     val bob = sin(t * 3f + w.citizenId) * 0.6f
     // Icons come and go so a crowd doesn't turn into a wall of symbols.
@@ -512,31 +651,27 @@ private fun DrawScope.labels(scene: IslandScene, text: TextMeasurer, k: Float, o
     }
 }
 
-/** What's under a tap: a citizen first (generous radius), then a building. */
-fun pick(scene: IslandScene, wx: Float, wy: Float, k: Float, t: Float, pose: Pose, atlas: SpriteAtlas? = null): Picked? {
-    val r = max(4f, 22f / k)
-    var best: Walker? = null
-    var bestD = r * r
-    for (w in scene.walkers) {
-        w.pose(t, pose)
-        val dx = pose.x - wx
-        val dy = (pose.y - 2.5f) - wy
-        val d = dx * dx + dy * dy
-        if (d < bestD) { bestD = d; best = w }
-    }
-    if (best != null) return Picked.Citizen(best)
+/** What's under a tap: a citizen right under the finger, else the smallest thing there, else a nearby citizen. */
+fun pick(scene: IslandScene, roaming: Roaming, wx: Float, wy: Float, k: Float): Picked? {
+    val near = roaming.nearest(wx, wy, max(3f, 12f / k))
+    if (near != null) return Picked.Citizen(near.citizenId)
     var hit: Structure? = null
     var hitArea = Float.MAX_VALUE
+    val pad = max(0f, 8f / k)
     for (s in scene.town.structures) {
-        if (s.kind == Kind.TREE && s.title == "Forest") continue
-        val sp = SpriteFor.of(s, scene.monumental, 0)
-        val w = sp?.w ?: 36
-        val h = sp?.h ?: 40
-        val pad = max(0f, 10f / k)
-        if (abs(wx - s.x) <= w / 2f + pad && wy <= s.y + pad && wy >= s.y - h - pad) {
-            val area = (w * h).toFloat()
+        val (w, h, lift) = when (s.kind) {
+            Kind.PARK -> Triple(16, 16, -4)
+            Kind.BRIDGE -> Triple(8, 8, -4)
+            Kind.MEGASTRUCTURE -> Triple(40, 46, 0)
+            else -> SpriteFor.of(s, scene.monumental, 0)?.let { Triple(it.w, it.h, 0) } ?: Triple(10, 10, 0)
+        }
+        val bottom = s.y - lift
+        if (abs(wx - s.x) <= w / 2f + pad && wy <= bottom + pad && wy >= bottom - h - pad) {
+            // Forest trees only win when nothing else is there.
+            val area = (w * h).toFloat() * (if (s.kind == Kind.TREE && s.title == "Forest") 50f else 1f)
             if (area < hitArea) { hitArea = area; hit = s }
         }
     }
-    return hit?.let { Picked.Thing(it) }
+    if (hit != null) return Picked.Thing(hit)
+    return roaming.nearest(wx, wy, max(5f, 30f / k))?.let { Picked.Citizen(it.citizenId) }
 }

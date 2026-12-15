@@ -123,11 +123,20 @@ The World tab shows the civilization as a small pixel-art island, drawn 100% in 
 - Dominant style: Minimalist adds a Zen garden by the Sanctuary; Monumental adds obelisks, statues and a Grand Arch.
 - Finished Build decrees become permanent landmarks, named after their work's latest title, on a ring around the Sanctuary (positions never move). Their shape (spire, pagoda, dome, pyramid, colonnade) comes from the title. Decrees still being built show as a site with scaffolding.
 
-### D. Citizens, zoom detail and inspection
-- `Crowd` gives every citizen a route: home → road → their real assigned project's district → a work spot (teams fan out by headcount) and back. Role colour, two-frame walk.
-- Zoomed in, they work: builders hammer (dust, sparks), makers haul crates to prototypes, thinkers/storytellers/developers/engineers/scholars show bulb, scroll, code, gear and book icons, stewards water the parks. A recent prototype failure puffs smoke over the test stand.
-- Tap a citizen for name, role, level, style and current task (with progress); tap a building or landmark for its details. A landmark's card opens its decree and its dedication.
-- Pinch or double-tap to zoom (about 1 to 11 screen pixels per world pixel).
+### D. Citizens: role-based roaming
+- `Crowd.plans` gives each citizen their real workplace (assigned project) and a home. `Roaming` then runs a small UI-only state machine per citizen (MOVE, STAY, CHAT), stepped every frame on the main thread; it never touches the simulation.
+- Each role has a beat (`Crowd.beatsFor`): Observers explore hills, coastline, riverbanks and forest; Civic Planners, Organizers, Architects and Educators patrol parks, gardens, bridges and cottages; Builders and Makers move between the Maker Yards, workshops and construction sites; Storytellers and Linguists visit monuments, plazas, the campfire and the archive; Engineers and Developers move between workshops, test areas, the Computing Hub and the launch pad; Thinkers and the rest study in the Research Hub and library.
+- A citizen with a project alternates a work shift there with one to three errands on their beat; one without a project roams their beat and rests at home now and then.
+- Paths: `WalkMap` gives every land tile its next step toward the nearest road (a BFS that never crosses water), and all roads start at the Sanctuary, so a route is off-road path, road tree, off-road path. Short hops in the open go straight.
+- When two different roles cross paths they may stop for a 1 to 2 second idea exchange, with a tiny pixel spark (and a bulb up close).
+- Zoomed in they work: builders hammer (dust, sparks), makers haul crates, thinkers/storytellers/developers/engineers/scholars show bulb, scroll, code, gear and book icons, observers look about (eye), stewards water the parks. A recent prototype failure puffs smoke over the test stand.
 
-### E. Performance
-- Island, town and bake take a few ms on the JVM and run on `Dispatchers.Default`; the town is replanned only when its coarse inputs change. On the phone, frames are ~5 ms median and ~10 ms at the 99th percentile. The 7-day catch-up is unchanged (6–10 ms).
+### E. Inspector cards and follow-cam
+- Everything placed is tappable: homes, tech facilities, parks, trees, bridges, monuments, sites. `Inspect.card` shows what unlocked it (tech and era), who is there (residents of a home, the team working in a district, builders on a scaffold, keepers by role, or for a decreed landmark the citizens its dedication names), its style influence and its upgrade tier. A decreed landmark's card opens its Gemini-written work.
+- A citizen's card shows name, role, level, styles, what they are doing right now (including who they are swapping ideas with) and their assignment, plus a Follow toggle: the camera glides after them and zooms in; panning or zooming yourself stops following.
+
+### F. Day and night
+- The time of day follows the world clock (one world day is about 86 real seconds at 1000x), eased between ticks. Dusk adds a warm tint and night a blue dark. After dark home windows light up, campfires, kilns and forges glow, streetlights (Era 3+) pool light, server towers and the fusion plant glow cyan (Era 4+), and the launch pad blinks.
+
+### G. Performance
+- Island, town and bake take a few ms on the JVM and run on `Dispatchers.Default`; the town is replanned only when its coarse inputs change. On the phone (120 Hz), frames are about 8 to 10 ms median and 12 ms at the 99th percentile with 300 roamers, with no jank. The 7-day catch-up is unchanged (6–10 ms).

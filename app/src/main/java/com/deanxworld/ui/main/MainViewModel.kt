@@ -47,8 +47,8 @@ data class MainUiState(
     val openCommandId: Long? = null,
     val openArtifacts: List<Artifact> = emptyList(),
     val notice: String? = null,
-    // Phase 5: decreed buildings shown on the island under their work's title (projectId -> title).
-    val landmarkNames: Map<Long, String> = emptyMap(),
+    // Phase 5: decreed buildings on the island, by project id, with their latest work.
+    val landmarkWorks: Map<Long, com.deanxworld.ui.world.island.LandmarkWork> = emptyMap(),
 )
 
 /** Drives the whole app: offline catch-up on start, live ticks, the digest, decrees and finished works. */
@@ -70,7 +70,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private val landmarkNames = container.commandRepository.observeRecent(COMMAND_LIMIT).map { cmds ->
         cmds.filter { it.intent == CommandIntent.BUILD && it.artifactStatus == ArtifactStatus.READY && it.projectId != null }
-            .mapNotNull { c -> container.commandRepository.artifacts(c.id).lastOrNull()?.let { c.projectId!! to it.title } }
+            .mapNotNull { c ->
+                container.commandRepository.artifacts(c.id).lastOrNull()?.let {
+                    c.projectId!! to com.deanxworld.ui.world.island.LandmarkWork(c.id, it.title, c.text, it.content)
+                }
+            }
             .toMap()
     }.distinctUntilChanged()
 
@@ -85,7 +89,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     ) { base, events, commands, prefs, open ->
         base.copy(
             events = events, commands = commands, preferences = prefs,
-            openCommandId = open.first, openArtifacts = open.second, landmarkNames = open.third,
+            openCommandId = open.first, openArtifacts = open.second, landmarkWorks = open.third,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 

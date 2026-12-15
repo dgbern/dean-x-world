@@ -459,6 +459,7 @@ object Sprites {
     val ICON_BOOK = Sprite.parse("WWWW", "WppW", "WppW", "WWWW")
     val ICON_DROP = Sprite.parse(".v.", "vvv", ".v.")
     val ICON_HEART = Sprite.parse("i.i", "iii", ".i.")
+    val ICON_EYE = Sprite.parse(".ppp.", "pVkVp", ".ppp.")
     val CRATE = Sprite.parse("WwW", "wWw", "WwW")
 }
 
@@ -602,6 +603,6 @@ object SpriteFor {
         Kind.ARCH -> Sprites.ARCH
         Kind.ZEN_STONE -> Sprites.ZEN_STONES[s.variant and 1]
         Kind.LANDMARK, Kind.SITE -> landmark(s, monumental)
-        Kind.PARK, Kind.MEGASTRUCTURE -> null
+        Kind.PARK, Kind.MEGASTRUCTURE, Kind.BRIDGE -> null
     }
 }
