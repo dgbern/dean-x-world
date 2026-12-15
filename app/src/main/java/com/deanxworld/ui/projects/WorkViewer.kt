@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,8 +39,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.deanxworld.domain.engine.TimeScale
 import com.deanxworld.domain.model.Artifact
 import com.deanxworld.domain.model.ArtifactFormat
@@ -54,13 +55,17 @@ fun WorkViewer(
     revisionActive: ProphetCommand?,
     onRevise: (String) -> Unit,
     onClose: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    // A full-screen layer in the activity (not a Dialog), so the activity's adjustResize and
+    // window insets keep the critique field and its button above the keyboard and nav bar.
+    BackHandler(onBack = onClose)
+    run {
+        Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             var selected by rememberSaveable(command.id) { mutableIntStateOf(-1) }
             LaunchedEffect(artifacts.size) { selected = artifacts.lastIndex }
             val art = artifacts.getOrNull(selected) ?: artifacts.lastOrNull()
-            Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(art?.title ?: command.subject, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)

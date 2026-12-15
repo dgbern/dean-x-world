@@ -95,6 +95,7 @@ fun MainScreen(
     BackHandler(enabled = showDebug) { showDebug = false }
     val snapshot = state.snapshot
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -154,21 +155,25 @@ fun MainScreen(
                 }
                 state.digest?.let { DigestCard(it, onDismissDigest, Modifier.align(Alignment.TopCenter).padding(12.dp)) }
             }
-            state.openCommandId?.let { id ->
-                state.commands.firstOrNull { it.id == id }?.let { c ->
-                    WorkViewer(
-                        command = c,
-                        artifacts = state.openArtifacts,
-                        revisionActive = state.commands.firstOrNull { it.parentCommandId == id && it.status == CommandStatus.ACTIVE },
-                        onRevise = { onRevise(id, it) },
-                        onClose = { onOpenWork(null) },
-                    )
-                }
-            }
             state.lastReply?.let { ProphetReply(it, onDismissReply) }
             state.notice?.let { Notice(it, onDismissNotice) }
             CommandBar(state.sending, onIssue)
         }
+    }
+    // The reader covers the whole screen, above the bars, and handles its own insets.
+    if (!showDebug) {
+                state.openCommandId?.let { id ->
+                    state.commands.firstOrNull { it.id == id }?.let { c ->
+                        WorkViewer(
+                            command = c,
+                            artifacts = state.openArtifacts,
+                            revisionActive = state.commands.firstOrNull { it.parentCommandId == id && it.status == CommandStatus.ACTIVE },
+                            onRevise = { onRevise(id, it) },
+                            onClose = { onOpenWork(null) },
+                        )
+                    }
+                }
+    }
     }
 }
 
