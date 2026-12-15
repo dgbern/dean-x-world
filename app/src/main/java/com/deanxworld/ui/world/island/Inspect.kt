@@ -166,8 +166,15 @@ object Inspect {
             else -> null
         }
         if (techLine != null) rows.add(0, "Unlocked by" to techLine)
+        val tier = town.inputs.beautyTier
+        if (tier > 0 && s.kind in BEAUTY_KINDS) rows += "Island beauty" to "Tier $tier of ${TownInputs.MAX_BEAUTY}, from your Beautify decrees"
+        if (tier > 0 && s.kind == Kind.LANDMARK) rows += "Dedicated" to "By the Storytellers, with gardens on either side" 
         return ThingCard(s.title.removeSuffix(" (rising)") + if (s.scaffold) " (rising)" else "", subtitle, rows, work)
     }
+
+    private val BEAUTY_KINDS = setOf(
+        Kind.PARK, Kind.FOUNTAIN, Kind.FLOWERS, Kind.BENCH, Kind.TREE, Kind.BRIDGE, Kind.STREETLIGHT, Kind.TEMPLE, Kind.STANDING_STONES,
+    )
 
     private fun abs(f: Float) = if (f < 0) -f else f
 }

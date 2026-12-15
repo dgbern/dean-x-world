@@ -17,6 +17,10 @@ import com.deanxworld.domain.prophet.Decree
  * are reassigned straight away.
  */
 class IssueCommandUseCase(private val session: WorldSession) {
+    companion object {
+        /** Project title prefix of an island-wide Beautify decree. */
+        const val BEAUTIFY_PREFIX = "Beautify: "
+    }
 
     data class Result(val command: ProphetCommand, val snapshot: WorldSnapshot)
 
@@ -39,6 +43,7 @@ class IssueCommandUseCase(private val session: WorldSession) {
         val (intent, subject, techId) = when (decree) {
             is Decree.Research -> Triple(CommandIntent.RESEARCH, decree.techName, decree.techId)
             is Decree.Build -> Triple(CommandIntent.BUILD, decree.structure, null)
+            is Decree.Beautify -> Triple(CommandIntent.BEAUTIFY, "Beautify ${decree.scope}", null)
             is Decree.Create -> Triple(CommandIntent.CREATE, "${decree.form} about ${decree.topic}", null)
             is Decree.Unknown -> Triple(CommandIntent.UNKNOWN, text.trim(), null)
         }
@@ -62,6 +67,13 @@ class IssueCommandUseCase(private val session: WorldSession) {
                 val kind = if (decree.isCode) ProjectKind.SOFTWARE else ProjectKind.CREATIVE
                 val (s, p) = DecreePlanner.addProject(snapshot, kind, "Create: a $subject")
                 snapshot = s
+                projectId = p.id
+            }
+            is Decree.Beautify -> {
+                // Island-wide work: no single discipline, so every free hand can join.
+                val (s, p) = DecreePlanner.addProject(snapshot, ProjectKind.CONSTRUCTION, "$BEAUTIFY_PREFIX${decree.scope}")
+                val open = p.copy(requiredRoleId = null)
+                snapshot = s.copy(projects = s.projects.map { if (it.id == p.id) open else it })
                 projectId = p.id
             }
             is Decree.Unknown -> status = CommandStatus.REJECTED

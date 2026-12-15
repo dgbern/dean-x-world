@@ -22,6 +22,11 @@ class LocalProphetRepository : ProphetRepository {
         val words = t.split(Regex("\\s+"))
         val verb = words.first()
 
+        // Phase 5.1: island-wide improvement, checked before research so "improve" stays civic here.
+        if (BEAUTIFY.containsMatchIn(t)) {
+            return Decree.Beautify("the island", BEAUTIFY_REPLY)
+        }
+
         val form = FORMS.firstOrNull { Regex("\\b$it\\b").containsMatchIn(t) }
         val tech = findTech(t)
         if (verb in RESEARCH_VERBS || (tech != null && form == null && verb !in BUILD_VERBS && verb !in CREATE_VERBS)) {
@@ -104,6 +109,14 @@ class LocalProphetRepository : ProphetRepository {
                     "and opens the way to ${ctx.availableTechNames.take(2).joinToString(" and ").ifEmpty { "new questions" }}." + revised,
                 format = ArtifactFormat.PROSE, source = SOURCE,
             )
+            request.intent == CommandIntent.BEAUTIFY -> ArtifactDraft(
+                title = "The Beautification of the Island, Year ${ctx.worldYear}",
+                content = "In the ${ctx.eraName} era, Year ${ctx.worldYear}, the Creator asked that the island be made more beautiful, " +
+                    "and every hand answered. The Civic Planners planted parks and trees, the Builders and Architects paved the roads " +
+                    "and widened the plazas, the Engineers set lights and fountains along the ways, and the Storytellers dedicated " +
+                    "each landmark anew. Among them: $team. We did it ${pick(DEDICATIONS)}." + revised,
+                format = ArtifactFormat.PROSE, source = SOURCE,
+            )
             request.intent == CommandIntent.BUILD -> ArtifactDraft(
                 title = "Dedication of the ${request.subject}",
                 content = "The ${request.subject} stands complete in the ${ctx.eraName} era, Year ${ctx.worldYear}. " +
@@ -140,7 +153,16 @@ class LocalProphetRepository : ProphetRepository {
     companion object {
         const val SOURCE = "LOCAL"
         const val HELP = "I did not understand, Creator. Try \"Research steam power\", \"Build a sanctuary\", " +
-            "\"Write a poem about the stars\" or \"Write a program that sorts names\"."
+            "\"Write a poem about the stars\" or \"Write a program that sorts names\", or \"Beautify the island\"."
+
+        /** "Beautify the world", "Improve the island", "Upgrade the town", "Make the island greener"... */
+        val BEAUTIFY = Regex(
+            "\\b(beautify|beautification|embellish)\\b|" +
+                "\\b(improve|upgrade|renew|refresh|enhance|adorn|green|tidy)\\b.*\\b(world|island|town|city|land|everything|everywhere)\\b|" +
+                "\\bmake\\b.*\\b(world|island|town|city)\\b.*\\b(beautiful|prettier|lovelier|greener|nicer|better)\\b",
+        )
+        const val BEAUTIFY_REPLY = "The whole island answers, Creator. Civic Planners will plant, Builders and Architects will pave, " +
+            "Engineers will light the ways and Storytellers will dedicate our landmarks."
 
         val RESEARCH_VERBS = setOf("research", "study", "discover", "invent", "develop", "learn", "unlock", "investigate")
         val BUILD_VERBS = setOf("build", "construct", "erect", "raise", "found", "establish")

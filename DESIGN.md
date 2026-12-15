@@ -53,6 +53,7 @@ A personal Android simulation app where the user acts as the **God** of a post-s
   - **Research** ("Research steam power", or just a tech name): the tech and every not-yet-unlocked prerequisite are researched at command priority, beyond the 4 autonomous research slots. Fulfilled when the tech unlocks. A tech already known is fulfilled at once.
   - **Build** ("Build a sanctuary"): a `CONSTRUCTION` project, Builders as discipline and Architects as specialists. Cost 1,500 focus-days per era step.
   - **Create** ("Write a poem about the stars"; poem, song, story, hymn, epic, painting, mural, sculpture, chronicle, play): a `CREATIVE` project, Storytellers as discipline and Linguists as specialists. Cost 300 focus-days per era step. On completion the Prophet composes the work (`compose`), stored as the decree's artifact.
+  - **Beautify** (Phase 5.1: "Beautify the world", "Upgrade the island", "Make the town greener"; Gemini intent `BEAUTIFY`): one island-wide `CONSTRUCTION` project titled `Beautify: the island`, with **no required role**, so every free citizen joins at helper rate alongside Architects at full rate. It never becomes a landmark. Each completed Beautify decree raises the island's **beauty tier** (max 5), which only the World tab reads (see §7.H). Its written work is a civic chronicle naming who helped.
   - Anything else gets a gentle "I did not understand" with examples and is recorded as REJECTED.
 - **Bandwidth:** decreed projects have priority 100 (autonomous 0) and a team cap of 80 (autonomous 40). The allocator fills them first and also *drafts* matching specialists off autonomous research. One focus per citizen still holds. Measured: a decreed Steam Power arrives about 30% sooner.
 - Decrees are stored in `prophet_command`. The techs they target are attached to the world at load, so the engine stays pure and deterministic (`advance(a+b) == advance(a)+advance(b)` holds with decrees active).
@@ -137,6 +138,12 @@ The World tab shows the civilization as a small pixel-art island, drawn 100% in 
 
 ### F. Day and night
 - The time of day follows the world clock (one world day is about 86 real seconds at 1000x), eased between ticks. Dusk adds a warm tint and night a blue dark. After dark home windows light up, campfires, kilns and forges glow, streetlights (Era 3+) pool light, server towers and the fusion plant glow cyan (Era 4+), and the launch pad blinks.
+
+### H. Beautify decrees (Phase 5.1)
+- `TownInputs.beautyTier` = completed `Beautify:` projects (capped at 5); `beautifyProjectId` = the one in progress.
+- Each tier, permanently: +2 parks; fountain parks at tier 3; +8 gardens; tree-lined boulevards from tier 1 that grow longer each tier; stone roads, stone bridges and a wider plaza from tier 2; lanterns (oil before Electricity) from tier 3; dedication gardens beside every landmark from tier 1.
+- While a decree runs, roamers spend 75% of their errands (and the decree team its whole shift) on Beautify jobs on their own beat: Civic Planners plant along roads and in parks, Builders and Architects pave roads, plazas and bridges, Engineers and Developers raise lanterns and fountains, Storytellers dedicate landmarks and monuments. Finished jobs appear as saplings, stone piles, lanterns and garlands in proportion to the project's progress.
+- A badge at the top of the World tab shows the decree's progress or the island's tier; inspector cards for parks, trees, gardens, bridges and lights show the tier.
 
 ### G. Performance
 - Island, town and bake take a few ms on the JVM and run on `Dispatchers.Default`; the town is replanned only when its coarse inputs change. On the phone (120 Hz), frames are about 8 to 10 ms median and 12 ms at the 99th percentile with 300 roamers, with no jank. The 7-day catch-up is unchanged (6–10 ms).

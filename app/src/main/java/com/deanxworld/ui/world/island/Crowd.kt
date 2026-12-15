@@ -20,7 +20,7 @@ enum class Activity { IDLE, BUILD, CARRY, THINK, STORY, CODE, GEAR, TEND, READ, 
 enum class Beat { NATURE, CIVIC, BUILD, CULTURE, TECH, STUDY }
 
 /** A place worth walking to, with a phrase for the inspector ("Exploring the coast"). */
-class Spot(val x: Float, val y: Float, val beat: Beat, val label: String)
+class Spot(val x: Float, val y: Float, val beat: Beat, val label: String, val activity: Activity? = null)
 
 /** Where one citizen works and lives, from the snapshot. Pure; computed off the main thread. */
 class CitizenPlan(
@@ -34,6 +34,10 @@ class CitizenPlan(
     val homeX: Float,
     val homeY: Float,
     val beats: List<Beat>,
+    /** Phase 5.1: a Beautify decree is under way; everyone helps on their beat. */
+    val beautify: Boolean = false,
+    /** This citizen is on the Beautify project's team: their shift is beautifying too. */
+    val beautifyWork: Boolean = false,
 )
 
 /**
@@ -224,6 +228,53 @@ class RoamContext(val town: Town) {
         spots = out
     }
 
+    /** Phase 5.1: Beautify-decree jobs by beat (planting, paving, lanterns, dedications), in a fixed order. */
+    val jobs: Map<Beat, List<Spot>>
+    /** All jobs interleaved; the first progress share of them show work markers on the island. */
+    val markers: List<Spot>
+
+    init {
+        val out = HashMap<Beat, MutableList<Spot>>()
+        fun job(b: Beat, x: Float, y: Float, label: String, a: Activity) {
+            if (walk.reachable(x, y)) out.getOrPut(b) { ArrayList() } += Spot(x, y, b, "$label for the Beautify decree", a)
+        }
+        val m = town.map
+        for ((ri, r) in town.roads.withIndex()) for (i in 3 until r.tiles.size step 4) {
+            val t = r.tiles[i]
+            val x = (t % m.w) * TILE_PX + 2f
+            val y = (t / m.w) * TILE_PX + 2f
+            when ((i / 4 + ri) % 3) {
+                0 -> job(Beat.CIVIC, x + 5f, y + 3f, "Planting trees by the road", Activity.TEND)
+                1 -> job(Beat.BUILD, x, y + 1f, "Paving the road", Activity.BUILD)
+                else -> job(Beat.TECH, x - 4f, y + 3f, "Raising a lantern", Activity.GEAR)
+            }
+        }
+        for (st in town.structures) {
+            val x = st.x.toFloat()
+            val y = st.y + 3f
+            when (st.kind) {
+                Kind.PARK, Kind.FOUNTAIN -> { job(Beat.CIVIC, x - 4f, y, "Planting flowers in the park", Activity.TEND); job(Beat.TECH, x + 3f, y, "Building a fountain", Activity.GEAR) }
+                Kind.BRIDGE -> job(Beat.BUILD, x, y, "Shoring up the ${st.title.lowercase()}", Activity.BUILD)
+                Kind.TEMPLE, Kind.STANDING_STONES -> { job(Beat.BUILD, x - 10f, y + 6f, "Laying new plaza stones", Activity.BUILD); job(Beat.CULTURE, x, y + 6f, "Reciting the dedication on the plaza", Activity.STORY) }
+                Kind.LANDMARK -> job(Beat.CULTURE, x, y, "Dedicating ${st.title}", Activity.STORY)
+                Kind.STATUE, Kind.OBELISK, Kind.ARCH, Kind.ZEN_STONE -> job(Beat.CULTURE, x, y, "Garlanding the ${st.title.lowercase()}", Activity.STORY)
+                else -> {}
+            }
+        }
+        jobs = out
+        val lists = Beat.entries.mapNotNull { out[it] }.filter { it.isNotEmpty() }
+        val inter = ArrayList<Spot>()
+        var i = 0
+        while (lists.any { i < it.size }) { for (l in lists) if (i < l.size) inter += l[i]; i++ }
+        markers = inter
+    }
+
+    fun job(beat: Beat, u: Float): Spot? {
+        val b = when (beat) { Beat.NATURE, Beat.STUDY -> Beat.CIVIC; else -> beat }
+        val l = jobs[b] ?: jobs[Beat.CIVIC] ?: return null
+        return l[(u * l.size).toInt().coerceIn(0, l.lastIndex)]
+    }
+
     fun pick(beat: Beat, u: Float): Spot? {
         val l = spots[beat] ?: spots.values.firstOrNull { it.isNotEmpty() } ?: return null
         return l[(u * l.size).toInt().coerceIn(0, l.lastIndex)]
@@ -316,6 +367,7 @@ object Crowd {
         }
         val homes = town.houses
         val center = town.districtAt.getValue(District.SANCTUARY)
+        val beautifyId = town.inputs.beautifyProjectId
 
         return s.citizens.map { c ->
             val h = Hash.mix(c.id)
@@ -346,6 +398,8 @@ object Crowd {
                 homeX = home?.x?.toFloat() ?: (center.first * TILE_PX + 2f),
                 homeY = (home?.y?.toFloat() ?: (center.second * TILE_PX + 2f)) + 1f,
                 beats = beatsFor(c.roleId),
+                beautify = beautifyId != null,
+                beautifyWork = beautifyId != null && p?.id == beautifyId,
             )
         }
     }

@@ -90,6 +90,11 @@ class Roamer(var plan: CitizenPlan) {
         val p = plan
         if (p.projectId != null && !atWork && errands <= 0) {
             atWork = true
+            if (p.beautifyWork) {
+                // Their shift is the Beautify decree itself: a job on their own beat.
+                val j = ctx.job(p.beats.first(), rand())
+                if (j != null) { go(ctx, j.x + (rand() - 0.5f) * 6f, j.y + rand() * 3f, j.activity ?: p.workActivity, 15f + rand() * 15f, j.label, "Off to help beautify the island"); return }
+            }
             go(ctx, p.workX + (rand() - 0.5f) * 3f, p.workY, p.workActivity, 20f + rand() * 25f, p.workLabel, "Heading to work")
             return
         }
@@ -100,6 +105,12 @@ class Roamer(var plan: CitizenPlan) {
             go(ctx, p.homeX, p.homeY, Activity.IDLE, 6f + rand() * 8f, "Resting at home", "Walking home"); return
         }
         val beat = p.beats[(rand() * p.beats.size).toInt().coerceIn(0, p.beats.lastIndex)]
+        if (p.beautify && rand() < 0.75f) {
+            ctx.job(beat, rand())?.let { j ->
+                go(ctx, j.x + (rand() - 0.5f) * 6f, j.y + rand() * 3f, j.activity ?: Activity.TEND, 6f + rand() * 10f, j.label, "Off to help beautify the island")
+                return
+            }
+        }
         val spot = ctx.pick(beat, rand()) ?: run { go(ctx, p.workX, p.workY, p.workActivity, 15f, p.workLabel, "Heading to work"); return }
         go(
             ctx, spot.x + (rand() - 0.5f) * 10f, spot.y + rand() * 4f, Crowd.beatActivity(beat, p.roleId),

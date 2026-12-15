@@ -190,6 +190,8 @@ enum class CommandIntent {
     RESEARCH, BUILD, CREATE, UNKNOWN,
     /** Phase 4: the user's critique of a finished work; reworks it as a new version. */
     REVISE,
+    /** Phase 5.1: an island-wide civic improvement that mobilizes every role. */
+    BEAUTIFY,
 }
 
 /** Phase 4: where a decree's finished work stands. */

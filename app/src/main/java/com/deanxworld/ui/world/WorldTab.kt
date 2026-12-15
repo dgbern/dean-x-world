@@ -123,6 +123,20 @@ fun WorldTab(
             )
         }
 
+        // Phase 5.1: the island's beauty, and any Beautify decree under way.
+        sc?.town?.inputs?.let { inp ->
+            val label = inp.beautifyProjectId?.let { "Beautify decree under way · ${((progress[it] ?: 0f) * 100).toInt()}%" }
+                ?: if (inp.beautyTier > 0) "Island beauty · tier ${inp.beautyTier} of ${TownInputs.MAX_BEAUTY}" else null
+            if (label != null) {
+                Text(
+                    label, style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+
         val p = picked
         if (p != null && sc != null) {
             val mod = Modifier.align(Alignment.BottomCenter).padding(10.dp)

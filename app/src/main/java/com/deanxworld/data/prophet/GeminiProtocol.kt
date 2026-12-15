@@ -48,13 +48,15 @@ object GeminiProtocol {
             Decree: ${JSONObject.quote(text)}
 
             Reply with JSON only:
-            {"intent": "RESEARCH" | "BUILD" | "CREATE" | "UNKNOWN",
+            {"intent": "RESEARCH" | "BUILD" | "CREATE" | "BEAUTIFY" | "UNKNOWN",
              "techId": string or null,      // RESEARCH: one id from the list
              "structure": string or null,   // BUILD: short name, e.g. "Sanctuary"
              "form": string or null,        // CREATE: one word, e.g. poem, song, story, thesis, essay, program
              "topic": string or null,       // CREATE: what it is about, a few words
              "reply": string}               // one or two sentences the Prophet says back
             Use CREATE with form "program" for any request to write code or software.
+            Use BEAUTIFY for island-wide civic improvement with no single building, e.g. "Beautify the world",
+            "Upgrade the island", "Make the town greener"; its reply should say every role will help.
             Use UNKNOWN (and a gentle reply with examples) if the decree fits none of these.
         """.trimIndent()
         return body(prompt, json = true, temperature = 0.2)
@@ -78,6 +80,7 @@ object GeminiProtocol {
                 val normalized = if (form in setOf("software", "code", "app", "script", "algorithm", "function")) "program" else form
                 Decree.Create(normalized, o.optString("topic").trim().take(120).ifBlank { "the world" }, reply)
             }
+            "BEAUTIFY" -> Decree.Beautify("the island", reply)
             else -> Decree.Unknown(reply)
         }
     }

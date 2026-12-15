@@ -136,6 +136,9 @@ class ArtifactUseCase(
         return when {
             target.intent == CommandIntent.RESEARCH -> TechCatalog.byId[target.targetTechId]
                 ?.let { setOfNotNull(it.disciplineRoleId, it.specialistRoleId) } ?: setOf(RoleCatalog.THINKER)
+            target.intent == CommandIntent.BEAUTIFY -> setOf(
+                SynthesisCatalog.CIVIC_PLANNER, SynthesisCatalog.ARCHITECT, RoleCatalog.BUILDER, RoleCatalog.STORYTELLER, SynthesisCatalog.ENGINEER,
+            )
             project?.kind == ProjectKind.SOFTWARE -> setOf(RoleCatalog.THINKER, SynthesisCatalog.SOFTWARE_ENGINEER)
             project?.kind == ProjectKind.CONSTRUCTION || target.intent == CommandIntent.BUILD ->
                 setOf(RoleCatalog.BUILDER, SynthesisCatalog.ARCHITECT)
@@ -150,6 +153,7 @@ class ArtifactUseCase(
         fun formOf(c: ProphetCommand): String = when (c.intent) {
             CommandIntent.RESEARCH -> "thesis"
             CommandIntent.BUILD -> "dedication"
+            CommandIntent.BEAUTIFY -> "civic chronicle"
             else -> c.subject.substringBefore(" about ").trim().ifEmpty { "poem" }
         }
     }

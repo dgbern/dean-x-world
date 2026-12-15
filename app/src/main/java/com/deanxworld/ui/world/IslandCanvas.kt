@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.deanxworld.ui.common.RoleColors
 import com.deanxworld.ui.world.island.Activity
 import com.deanxworld.ui.world.island.CitizenPlan
+import com.deanxworld.ui.world.island.Beat
 import com.deanxworld.ui.world.island.Roamer
 import com.deanxworld.ui.world.island.RoamContext
 import com.deanxworld.ui.world.island.Roaming
@@ -252,6 +253,7 @@ fun IslandCanvas(
                 if (s.x < vx0 || s.x > vx1 || s.y < vy0 || s.y - 40 > vy1) continue
                 structure(s, scene, atlas, t, progressOf)
             }
+            scene.town.inputs.beautifyProjectId?.let { beautifyMarkers(scene, progressOf(it)) }
             smoke(scene, t)
             if (recentFailure) scene.testStand?.let { failurePuff(it, t) }
             sky(scene, atlas, t)
@@ -320,6 +322,35 @@ private fun DrawScope.nightLights(scene: IslandScene, atlas: SpriteAtlas, t: Flo
                 drawRect(Color(0xFFFF5A5A).copy(alpha = night), Offset(s.x - 7f + i * 4.5f, s.y - 1f), Size(1f, 1f))
             }
             else -> {}
+        }
+    }
+}
+
+/** While a Beautify decree runs, its finished jobs show around the island: saplings, stone piles, new lanterns, garlands. */
+private fun DrawScope.beautifyMarkers(scene: IslandScene, progress: Float) {
+    val all = scene.ctx.markers
+    val n = (all.size * progress).toInt().coerceIn(minOf(3, all.size), all.size)
+    for (i in 0 until n) {
+        val m = all[i]
+        val x = floor(m.x)
+        val y = floor(m.y) - 2f
+        when (m.beat) {
+            Beat.CIVIC -> {
+                drawRect(Color(0xFF6B4524), Offset(x, y - 2f), Size(1f, 2f))
+                drawRect(Color(0xFF4DAA52), Offset(x - 1f, y - 4f), Size(3f, 2f))
+            }
+            Beat.BUILD -> {
+                drawRect(Color(0xFF8F8B82), Offset(x - 1f, y - 1f), Size(3f, 1f))
+                drawRect(Color(0xFFD2CEC2), Offset(x, y - 2f), Size(2f, 1f))
+            }
+            Beat.TECH -> {
+                drawRect(Color(0xFF3B3F46), Offset(x, y - 5f), Size(1f, 5f))
+                drawRect(Color(0xFFFFE066), Offset(x, y - 6f), Size(1f, 1f))
+            }
+            else -> {
+                drawRect(Color(0xFF6B4524), Offset(x, y - 5f), Size(0.6f, 5f))
+                drawRect(Color(0xFFE86A8A), Offset(x + 0.6f, y - 5f), Size(2f, 1f))
+            }
         }
     }
 }

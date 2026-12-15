@@ -67,6 +67,7 @@ class IslandDumpTest {
     @Test fun dump() {
         render("dean-era2-minimal", inputs(2, ScaleStyle.MINIMALIST), 1797320969088L)
         render("dean-era5-monumental", inputs(5, ScaleStyle.MONUMENTAL), 1797320969088L)
+        render("dean-era2-beauty3", inputs(2, ScaleStyle.MINIMALIST).copy(beautyTier = 3), 1797320969088L)
         render("seed7-era0", inputs(0, ScaleStyle.MINIMALIST).copy(population = 40, civicPlanners = 0, architects = 0), 7L)
     }
 }

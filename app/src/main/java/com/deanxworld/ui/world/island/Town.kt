@@ -86,6 +86,10 @@ data class TownInputs(
     val buildingTechProjects: Map<String, Long>,
     val sites: List<Decreed>,
     val landmarks: List<Decreed>,
+    /** Phase 5.1: completed Beautify decrees (capped at [MAX_BEAUTY]); each makes the island lovelier for good. */
+    val beautyTier: Int = 0,
+    /** The Beautify decree in progress, if any: every role turns to it on the island. */
+    val beautifyProjectId: Long? = null,
 ) {
     data class Decreed(val projectId: Long, val title: String, val builtAtWorldMs: Long?, val styleFlavor: String?)
 
@@ -98,12 +102,16 @@ data class TownInputs(
             "ELECTRIC_MOTORS", "COMPUTING", "FUSION_POWER", "ROCKETRY", "MEGASTRUCTURES", "SPACE_ELEVATOR",
         )
 
+        const val MAX_BEAUTY = 5
+        const val BEAUTIFY_PREFIX = "Beautify: "
+
         fun of(s: WorldSnapshot, names: Map<Long, String> = emptyMap()): TownInputs {
             val unlocked = s.techStates.filter { it.status == TechStatus.UNLOCKED }.map { it.techId }.toSet()
             val pop = s.citizens.size
             val civic = s.citizens.filter { it.roleId == SynthesisCatalog.CIVIC_PLANNER }
             val mono = s.citizens.count { it.scaleStyle == ScaleStyle.MONUMENTAL }
-            val construction = s.projects.filter { it.kind == ProjectKind.CONSTRUCTION && it.origin == ProjectOrigin.USER_COMMAND }
+            val userBuilt = s.projects.filter { it.kind == ProjectKind.CONSTRUCTION && it.origin == ProjectOrigin.USER_COMMAND }
+            val (beautify, construction) = userBuilt.partition { it.title.startsWith(BEAUTIFY_PREFIX) }
             fun decreed(p: com.deanxworld.domain.model.Project) =
                 Decreed(p.id, names[p.id] ?: p.title.removePrefix("Build: "), p.completedAtWorldMs, p.styleFlavor)
             return TownInputs(
@@ -122,6 +130,8 @@ data class TownInputs(
                     .associate { it.techId!! to it.id },
                 sites = construction.filter { it.status == ProjectStatus.ACTIVE }.map(::decreed),
                 landmarks = construction.filter { it.status == ProjectStatus.COMPLETED }.map(::decreed),
+                beautyTier = beautify.count { it.status == ProjectStatus.COMPLETED }.coerceAtMost(MAX_BEAUTY),
+                beautifyProjectId = beautify.firstOrNull { it.status == ProjectStatus.ACTIVE }?.id,
             )
         }
     }
@@ -305,12 +315,17 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
         val north = if (has("MEGASTRUCTURES") || "MEGASTRUCTURES" in inp.buildingTechProjects) anchor(cx, cy - 46, 4) else null
         if (north != null) addRoad(north.first, north.second, "Megastructure")
 
-        val roadType = if ((has("MASONRY") && has("WHEEL")) || has("CIVIL_ENGINEERING")) RoadType.STONE else RoadType.DIRT
-        val woodenBridges = !has("MASONRY")
+        val beauty = inp.beautyTier
+        val roadType = if ((has("MASONRY") && has("WHEEL")) || has("CIVIL_ENGINEERING") || beauty >= 2) RoadType.STONE else RoadType.DIRT
+        val woodenBridges = !has("MASONRY") && beauty < 2
 
         // 2. Grounds: the central plaza (and a Zen garden for a Minimalist people).
         val (scx, scy) = center
-        if (has("MASONRY")) grounds += Ground(GroundKind.PLAZA, scx - 5, scy - 4, scx + 5, scy + 4)
+        if (has("MASONRY") || beauty >= 2) {
+            // Beautify decrees widen the plaza.
+            val e = if (beauty >= 2) 2 else 0
+            grounds += Ground(GroundKind.PLAZA, scx - 5 - e, scy - 4 - e / 2, scx + 5 + e, scy + 4 + e / 2)
+        }
         occupy(scx - 4, scy - 3, 9, 7)
         val minimalist = inp.scale == ScaleStyle.MINIMALIST
         if (minimalist && has("ARCHITECTURE")) {
@@ -471,8 +486,16 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
             step += 2
         }
 
+        // Storytellers dedicate every landmark once the island has been beautified.
+        if (beauty >= 1) for (lm in structures.filter { it.kind == Kind.LANDMARK }.toList()) {
+            val lx = lm.x / TILE_PX
+            val ly = lm.y / TILE_PX
+            for (dx in listOf(-3, 3)) put(Kind.FLOWERS, lx + dx, ly, 1, 1, "Dedication garden", "Planted when the Storytellers dedicated ${lm.title}", maxR = 2)
+        }
+
         // 8. Civic Planners and Architects beautify the town: parks, fountains, gardens, boulevards.
-        val parks = if (has("CIVIC_PLANNING")) (inp.civicPlanners / 3 + inp.civicLevel / 150 + inp.years / 15).coerceIn(1, 14) else if (has("GATHERINGS")) 1 else 0
+        val baseParks = if (has("CIVIC_PLANNING")) (inp.civicPlanners / 3 + inp.civicLevel / 150 + inp.years / 15).coerceIn(1, 14) else if (has("GATHERINGS")) 1 else 0
+        val parks = baseParks + 2 * beauty
         for (i in 0 until parks) {
             val a = Math.toRadians(30.0 + i * 137.5)
             val r = 12 + (i * 7) % 22
@@ -483,10 +506,12 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
             grounds += Ground(GroundKind.PARK_LAWN, p.first, p.second, p.first + 3, p.second + 3)
             val (road, pos) = nearestRoad(p.first + 2, p.second + 2)
             val center = (p.first * TILE_PX + 8) to ((p.second + 2) * TILE_PX + 4)
-            val fountain = has("MASONRY") && i % 2 == 0
+            val fountain = (has("MASONRY") || beauty >= 3) && (i % 2 == 0 || beauty >= 3)
             structures += Structure(
                 if (fountain) Kind.FOUNTAIN else Kind.PARK, center.first, center.second,
-                if (fountain) "Fountain Park" else "Park", "Laid out by Civic Planners for the people's rest", road = road, roadPos = pos,
+                if (fountain) "Fountain Park" else "Park",
+                if (i >= baseParks) "Planted by every role for the Creator's Beautify decree" else "Laid out by Civic Planners for the people's rest",
+                road = road, roadPos = pos,
             )
             structures += Structure(Kind.TREE, p.first * TILE_PX + 2, p.second * TILE_PX + 6, "Park tree", variant = i)
             structures += Structure(Kind.TREE, p.first * TILE_PX + 14, (p.second + 3) * TILE_PX + 2, "Park tree", variant = i + 1)
@@ -495,15 +520,17 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
                 structures += Structure(Kind.STATUE, p.first * TILE_PX + 4, (p.second + 4) * TILE_PX - 1, "Statue", "Monumental taste: a hero of the people in stone")
             }
         }
-        val gardens = if (has("CIVIC_PLANNING")) inp.architects + parks else 0
-        for (i in 0 until min(gardens, 24)) {
+        val gardens = (if (has("CIVIC_PLANNING")) inp.architects + parks else 0) + beauty * 8
+        for (i in 0 until min(gardens, 24 + beauty * 12)) {
             val h0 = houses().getOrNull((i * 5) % max(1, houses().size)) ?: break
             put(Kind.FLOWERS, h0.x / TILE_PX + 2, h0.y / TILE_PX, 1, 1, "Garden", "Planted by Architects and Civic Planners", maxR = 3)
         }
         // Tree-lined boulevards once planners and architecture exist.
-        val boulevards = has("CIVIC_PLANNING") && has("ARCHITECTURE") && inp.civicPlanners > 0
+        val boulevards = (has("CIVIC_PLANNING") && has("ARCHITECTURE") && inp.civicPlanners > 0) || beauty >= 1
+        val avenue = 34 + 16 * beauty
         // Streetlights and power lines with electricity; conduits with networks.
-        val lights = has("ELECTRICITY")
+        // Engineers light the ways: oil lanterns before Electricity, after a third Beautify decree.
+        val lights = has("ELECTRICITY") || beauty >= 3
         val poles = has("ELECTRIC_GRID") || has("ELECTRICITY")
         roads.forEachIndexed { ri, r ->
             var lastPole: Structure? = null
@@ -515,13 +542,18 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
                 val oy = if (horiz) 1 else 0
                 val x = t % w
                 val y = t / w
-                if (boulevards && i % 3 == 1 && i < 34 && free(x - ox, y - oy, 1, 1)) {
+                if (boulevards && i % 3 == 1 && i < avenue && free(x - ox, y - oy, 1, 1)) {
                     occupy(x - ox, y - oy, 1, 1)
                     structures += Structure(Kind.TREE, (x - ox) * TILE_PX + 2, (y - oy) * TILE_PX + 4, "Boulevard tree", "Civic Planners line the roads with trees", variant = i)
                 }
-                if (lights && i % 6 == 4 && i < 40 && free(x + ox, y + oy, 1, 1)) {
+                if (lights && i % 6 == 4 && i < 40 + 12 * beauty && free(x + ox, y + oy, 1, 1)) {
                     occupy(x + ox, y + oy, 1, 1)
-                    structures += Structure(Kind.STREETLIGHT, (x + ox) * TILE_PX + 2, (y + oy) * TILE_PX + 4, "Streetlight", "From Electricity (Era 3)")
+                    val electric = has("ELECTRICITY")
+                    structures += Structure(
+                        Kind.STREETLIGHT, (x + ox) * TILE_PX + 2, (y + oy) * TILE_PX + 4,
+                        if (electric) "Streetlight" else "Lantern",
+                        if (electric) "From Electricity (Era 3)" else "Oil lantern set by Engineers for the Beautify decree",
+                    )
                 }
                 if (poles && i % 6 == 1 && free(x - ox * 2, y - oy * 2, 1, 1)) {
                     occupy(x - ox * 2, y - oy * 2, 1, 1)

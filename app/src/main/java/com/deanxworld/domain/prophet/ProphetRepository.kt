@@ -14,6 +14,8 @@ sealed interface Decree {
     data class Create(val form: String, val topic: String, override val reply: String) : Decree {
         val isCode: Boolean get() = form in LocalProphetRepository.CODE_FORMS
     }
+    /** Phase 5.1: improve the whole island; every role pitches in. */
+    data class Beautify(val scope: String, override val reply: String) : Decree
     data class Unknown(override val reply: String) : Decree
 }
 
