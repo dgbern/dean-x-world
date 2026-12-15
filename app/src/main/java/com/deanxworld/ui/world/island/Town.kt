@@ -41,6 +41,8 @@ enum class Kind {
     LANDMARK, SITE,
     // Phase 6A: civic life.
     HARBOR, MUSEUM, SEAT,
+    // Phase 6B: utilities and medicine.
+    DAM, NUCLEAR_PLANT, WATER_PLANT, HOSPITAL, COOLING_UNIT,
     // Infrastructure you can tap.
     BRIDGE,
 }
@@ -682,6 +684,7 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
 
         // 9. Phase 6A: towns and civic buildings. They come after everything else, so nothing that
         // stood before ever moves; forest trees make way for them.
+        anchors = districtAt
         val zones = civicTowns(districtAt.values.toList() + ringAt, topTier, homeKinds, homeNames, heritage)
 
         // Bridges: each run of road over a river becomes one tappable bridge.
@@ -711,6 +714,9 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
     private fun houses() = structures.filter { it.kind.ordinal <= Kind.ECO_TOWER.ordinal }
 
     /** Phase 6A: lays out each civic work in the order the people proposed it, so earlier towns never move. */
+    private var anchors: Map<District, Pair<Int, Int>> = emptyMap()
+    private fun at(d: District): Pair<Int, Int> = anchors[d] ?: (cx to cy)
+
     private fun civicTowns(
         avoid: List<Pair<Int, Int>>, topTier: Int, homeKinds: Array<Kind>, homeNames: Array<String>, heritage: Boolean,
     ): Map<com.deanxworld.domain.model.CivicKey, Pair<Int, Int>> {
@@ -734,6 +740,7 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
                         ?.let { k++ }
                 }
             }
+            if (wk.key.isFacility) { facility(wk, rising)?.let { zones[wk.key] = it }; continue }
             when (wk.key) {
                 com.deanxworld.domain.model.CivicKey.GRAND_LIBRARY -> {} // evolves the Knowledge Archive in place
                 com.deanxworld.domain.model.CivicKey.HERITAGE_ZONE -> {
@@ -894,6 +901,117 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
             if (free(x - 2, y - 2, 5, 4)) last = x to y
         }
         return last
+    }
+
+    /**
+     * Phase 6B: facilities fit the land as it already is (the terrain from the seed never changes):
+     * the dam sits on an existing river tile, the reactor by the coast, the water plant beside the
+     * river, the hospital by the research hub; the Data Center grows out of the Computing Hub's own
+     * server towers, never a second set of them. The AI and Cloud Archive live inside the Data Center.
+     */
+    private fun facility(wk: CivicTown.Work, rising: Boolean): Pair<Int, Int>? {
+        val key = wk.key
+        fun tag(s: Structure?) = s?.let { st -> structures[structures.lastIndex] = st.copy(civicKey = key.name); st.x / TILE_PX to st.y / TILE_PX }
+        return when (key) {
+            com.deanxworld.domain.model.CivicKey.DATA_CENTER -> {
+                val racks = structures.withIndex().filter { it.value.kind == Kind.SERVER_TOWER && it.value.district == District.RESEARCH_HUB }
+                for ((n, iv) in racks.withIndex()) {
+                    structures[iv.index] = iv.value.copy(
+                        title = if (rising) "Computing Hub server" else "Data Center rack",
+                        detail = if (rising) "Expanding into the Data Center: cooling loops going in" else "The Computing Hub, grown into the island's Data Center",
+                        projectId = if (rising && n == 0) wk.projectId else iv.value.projectId,
+                        civicKey = if (n == 0) key.name else iv.value.civicKey,
+                    )
+                }
+                val first = racks.firstOrNull()?.value ?: return null
+                tag(put(Kind.COOLING_UNIT, first.x / TILE_PX + 2, first.y / TILE_PX - 2, 2, 2, "Data Center cooling plant",
+                    "Chilled-water loops that keep the racks from overheating", projectId = wk.projectId, scaffold = rising, maxR = 6))
+            }
+            com.deanxworld.domain.model.CivicKey.ISLAND_AI, com.deanxworld.domain.model.CivicKey.CLOUD_ARCHIVE -> {
+                if (rising) return null
+                val i = structures.indexOfFirst { it.kind == Kind.SERVER_TOWER && it.district == District.RESEARCH_HUB && it.civicKey != com.deanxworld.domain.model.CivicKey.DATA_CENTER.name && it.civicKey == null }
+                if (i < 0) return null
+                val st = structures[i]
+                structures[i] = st.copy(
+                    title = if (key == com.deanxworld.domain.model.CivicKey.ISLAND_AI) "The Island's Own AI" else "Cloud Archive",
+                    detail = if (key == com.deanxworld.domain.model.CivicKey.ISLAND_AI) "Trained by the island's engineers; it trims prototype waste"
+                    else "The Library, digitized: every lesson and work, island-wide, instantly",
+                    civicKey = key.name,
+                )
+                st.x / TILE_PX to st.y / TILE_PX
+            }
+            com.deanxworld.domain.model.CivicKey.HYDRO_DAM -> {
+                val site = damSite() ?: return null
+                structures += Structure(
+                    Kind.DAM, site.first * TILE_PX + 2, (site.second + 1) * TILE_PX, "Hydroelectric Dam",
+                    if (rising) "Engineers are damming the river" else "Turbines in the river's own channel feed the grid",
+                    projectId = wk.projectId, scaffold = rising, civicKey = key.name,
+                )
+                site
+            }
+            com.deanxworld.domain.model.CivicKey.NUCLEAR_PLANT -> {
+                val at = coastSite() ?: return null
+                addRoad(at.first, at.second, wk.name, riverCost = CIVIC_RIVER_COST)
+                tag(put(Kind.NUCLEAR_PLANT, at.first, at.second, 5, 4, "Nuclear Power Plant", "Cooled by the sea; the grid's backbone",
+                    projectId = wk.projectId, scaffold = rising, maxR = 6, pad = 1))
+            }
+            com.deanxworld.domain.model.CivicKey.WATER_PLANT -> {
+                val near = riverBank(at(District.MAKER_YARDS)) ?: at(District.MAKER_YARDS)
+                tag(put(Kind.WATER_PLANT, near.first, near.second, 4, 3, "Water Treatment & Recycling Plant",
+                    "Clean water for homes, and cooling water for the island's machines", projectId = wk.projectId, scaffold = rising, maxR = 10))
+            }
+            com.deanxworld.domain.model.CivicKey.TEACHING_HOSPITAL -> {
+                val (x, y) = at(District.RESEARCH_HUB)
+                tag(put(Kind.HOSPITAL, x + 9, y - 3, 5, 4, "Teaching Hospital", "Physicians heal and train here; Life Scientists study beside them",
+                    projectId = wk.projectId, scaffold = rising, maxR = 16, pad = 1))
+            }
+            else -> null
+        }
+    }
+
+    /** A straight stretch of existing river, away from roads and the town centre. */
+    private fun damSite(): Pair<Int, Int>? {
+        var best: Pair<Int, Int>? = null
+        var bestScore = Int.MIN_VALUE
+        for (y in 2 until h - 2) for (x in 2 until w - 2) {
+            if (map[x, y] != Tile.RIVER || roadTile[y * w + x]) continue
+            if (structures.any { it.kind == Kind.WATERWHEEL && abs(it.x / TILE_PX - x) + abs(it.y / TILE_PX - y) < 4 }) continue
+            if (!(buildable(x - 1, y) && buildable(x + 1, y)) && !(buildable(x, y - 1) && buildable(x, y + 1))) continue
+            val d = abs(x - cx) + abs(y - cy)
+            if (d < 18 || d > 80) continue
+            // Upstream: the farther from the sea the better, but within reach of the town.
+            var sea = 99
+            for (r in 1..12) if (seaWithin(x, y, r)) { sea = r; break }
+            val score = sea * 4 - d
+            if (score > bestScore) { bestScore = score; best = x to y }
+        }
+        return best
+    }
+
+    private fun coastSite(): Pair<Int, Int>? {
+        var best: Pair<Int, Int>? = null
+        var bestD = -1
+        for (y in 6 until h - 6 step 2) for (x in 6 until w - 6 step 2) {
+            val d = abs(x - cx) + abs(y - cy)
+            if (d < 26 || d > 75) continue
+            if (!seaWithin(x, y, 6) || !free(x - 3, y - 2, 7, 6)) continue
+            if (d > bestD) { bestD = d; best = x to y }
+        }
+        return best
+    }
+
+    private fun riverBank(near: Pair<Int, Int>): Pair<Int, Int>? {
+        var best: Pair<Int, Int>? = null
+        var bestD = Int.MAX_VALUE
+        for (y in 2 until h - 2) for (x in 2 until w - 2) {
+            if (map[x, y] != Tile.RIVER) continue
+            for ((dx, dy) in listOf(3 to 0, -4 to 0, 0 to 3, 0 to -3)) {
+                if (!free(x + dx - 2, y + dy - 1, 4, 3)) continue
+                val d = abs(x - near.first) + abs(y - near.second)
+                if (d < bestD) { bestD = d; best = x + dx to y + dy }
+            }
+        }
+        return best?.takeIf { bestD < 50 }
     }
 
     private fun waterwheel(near: Pair<Int, Int>) {

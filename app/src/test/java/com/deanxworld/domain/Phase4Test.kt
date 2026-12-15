@@ -94,13 +94,15 @@ class Phase4Test {
     @Test fun `a world that finished the old tree opens Era 3 on load`() {
         val g = SeedGenerator.genesis(seed = 5, nowRealMs = 0).snapshot
         // Simulate a Phase 3 save: only the 30 old techs, all unlocked.
-        val old = TechCatalog.nodes.filter { it.era <= 2 }.map { TechState(it.id, TechStatus.UNLOCKED, 0) }
+        // (Phase 6B's medicine and utility branches did not exist then: they open alongside, lowest era first.)
+        val sixB = TechCatalog.medicineIds + TechCatalog.utilityIds
+        val old = TechCatalog.nodes.filter { it.era <= 2 && it.id !in sixB }.map { TechState(it.id, TechStatus.UNLOCKED, 0) }
         val s = g.copy(techStates = old, world = g.world.copy(currentEra = 2))
         val r = SimulationEngine().advance(s, s.world.worldTimeMs + 2 * year)
         val st = r.snapshot.techStates.associateBy { it.techId }
         assertEquals(TechCatalog.nodes.size, st.size)
         val electricity = st.getValue("ELECTRICITY").status
-        assertTrue("Electricity opened, was $electricity", electricity == TechStatus.RESEARCHING || electricity == TechStatus.UNLOCKED)
+        assertTrue("Electricity opened, was $electricity", electricity != TechStatus.LOCKED)
         assertEquals(TechStatus.LOCKED, st.getValue("SPACE_ELEVATOR").status)
         assertTrue(r.events.none { it.type == SimEventType.TECH_UNLOCKED && TechCatalog.byId.getValue(it.refId!!).era >= 4 })
     }

@@ -78,6 +78,15 @@ class ChatUseCase(
             }
         }
         learn(answer.tasteRules, commandId, worldMs)
+        // Phase 6B: the Creator steers the research frontier; Gemini's field, else the offline reading of their words.
+        val focus = answer.frontierFocus ?: com.deanxworld.domain.prophet.FrontierFocus.parse(text)
+        if (focus != null) {
+            val changed = session.locked {
+                val old = session.loadOrCreate().world.frontierFocusTags
+                if (old != focus.toSet()) { session.repository.setFrontierFocus(focus.toSet()); true } else false
+            }
+            if (changed) note += " (" + SystemsView.focusNote(focus) + ")"
+        }
 
         val msg = ProphetMessage(
             role = ChatRole.PROPHET, text = answer.reply + note, source = deliverable?.source ?: answer.source, actionType = answer.action.type,
@@ -159,7 +168,7 @@ class ChatUseCase(
         val events = session.repository.eventsSince(s.world.worldTimeMs - 3 * TimeScale.DAY_MS).takeLast(5).map { it.message.take(140) }
         val beauty = s.projects.count { it.title.startsWith(BEAUTIFY_PREFIX) && it.status == ProjectStatus.COMPLETED }.coerceAtMost(5)
         val civic = CivicView.facts(s, session.repository.notableElders(3), session.repository.elderCount())
-        return LiveWorld(ctx, season, active, activeDecrees, notable, mentioned, buildings, beauty, works, events, civic)
+        return LiveWorld(ctx, season, active, activeDecrees, notable, mentioned, buildings, beauty, works, events, civic, SystemsView.facts(s))
     }
 
     companion object {

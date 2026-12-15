@@ -32,6 +32,9 @@ object SynthesisCatalog {
     const val SOFTWARE_ENGINEER = "SOFTWARE_ENGINEER"
     const val SYSTEMS_ENGINEER = "SYSTEMS_ENGINEER"
     const val AEROSPACE_ENGINEER = "AEROSPACE_ENGINEER"
+    // Phase 6B: the only two new roles
+    const val PHYSICIAN = "PHYSICIAN"
+    const val LIFE_SCIENTIST = "LIFE_SCIENTIST"
 
     data class Recipe(val id: String, val name: String, val parentA: String, val parentB: String)
 
@@ -55,6 +58,9 @@ object SynthesisCatalog {
         Recipe(SOFTWARE_ENGINEER, "Software Engineer", MATHEMATICIAN, ENGINEER),
         Recipe(SYSTEMS_ENGINEER, "Systems Engineer", SOFTWARE_ENGINEER, ELECTRICAL_ENGINEER),
         Recipe(AEROSPACE_ENGINEER, "Aerospace Engineer", MECHANICAL_ENGINEER, PHYSICIST),
+        // Phase 6B: Medicine & Life Sciences
+        Recipe(PHYSICIAN, "Physician", NATURAL_PHILOSOPHER, ORGANIZER),
+        Recipe(LIFE_SCIENTIST, "Life Scientist", NATURAL_PHILOSOPHER, OBSERVER),
     )
 
     val byId: Map<String, Recipe> = recipes.associateBy { it.id }

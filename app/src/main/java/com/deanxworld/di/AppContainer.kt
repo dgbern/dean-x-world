@@ -59,6 +59,7 @@ class AppContainer(context: Context) {
     val artifacts = ArtifactUseCase(session, remoteConfigured = { prophetSettings.enabled() && prophetSettings.apiKey() != null })
     val revise = ReviseUseCase(session)
     val chat = com.deanxworld.domain.usecase.ChatUseCase(session, issueCommand, revise)
+    val frontier = com.deanxworld.domain.usecase.FrontierPaperUseCase(session)
 
     /** Write any finished works that are due. Never blocks the caller; failures fall back locally. */
     fun generateArtifactsInBackground() {

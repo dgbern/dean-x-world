@@ -95,6 +95,7 @@ fun MainScreen(
     onCloseChat: () -> Unit = {},
     loadElders: suspend (Int, Int) -> List<com.deanxworld.domain.model.Elder> = { _, _ -> emptyList() },
     countElders: suspend () -> Int = { 0 },
+    frontier: com.deanxworld.ui.tech.FrontierUi = com.deanxworld.ui.tech.FrontierUi(),
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.WORLD) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
@@ -156,7 +157,7 @@ fun MainScreen(
                         Tab.WORLD -> WorldTab(snapshot, state.events, { onOpenWork(it) }, state.landmarkWorks, state.remodels, onOpenArchive = { showArchive = true })
                         Tab.CIVIC -> CivicTab(snapshot, loadElders, countElders)
                         Tab.PROJECTS -> ProjectsTab(snapshot, state.commands, state.preferences, onOpenWork, onForgetPreference)
-                        Tab.TECH -> TechTreeTab(snapshot)
+                        Tab.TECH -> TechTreeTab(snapshot, frontier)
                         Tab.CHRONICLE -> ChronicleTab(state.events)
                     }
                 }

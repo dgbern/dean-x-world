@@ -37,6 +37,7 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
                     policies = db.civicDao().policies().map { it.toDomain() },
                     lessons = db.civicDao().lessons().map { it.toDomain() },
                 ),
+                frontier = loadFrontier(),
             )
         }
         cache = loaded
@@ -54,6 +55,41 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
             write(snapshot, newEvents, newTrials)
         }
         cache = snapshot
+    }
+
+    /** Bounded: open rows, the latest five, and GROUP BY aggregates; never the whole history. */
+    private suspend fun loadFrontier(): com.deanxworld.domain.model.FrontierState {
+        val dao = db.frontierDao()
+        return com.deanxworld.domain.model.FrontierState(
+            open = dao.open().map { it.toDomain() },
+            recent = dao.recent(5).map { it.toDomain() },
+            depths = dao.depths().associate { "${it.pairId}|${it.mechanism}" to it.depth },
+            pairCounts = dao.pairCounts().associate { it.pairId to it.n },
+            effectPoints = dao.effectCounts().mapNotNull { e ->
+                runCatching { com.deanxworld.domain.model.FrontierEffect.valueOf(e.effect) }.getOrNull()?.let { it to e.n }
+            }.toMap(),
+        )
+    }
+
+    override suspend fun frontierPage(discipline: com.deanxworld.domain.model.FrontierDiscipline, limit: Int, offset: Int) =
+        db.frontierDao().page(discipline.name, limit.coerceIn(1, 100), offset.coerceAtLeast(0)).map { it.toDomain() }
+
+    override suspend fun frontierNode(id: String) = db.frontierDao().byId(id)?.toDomain()
+
+    override suspend fun saveFrontierPaper(id: String, paper: String, source: String) {
+        db.frontierDao().setPaper(id, paper, source)
+        cache = cache?.let { c ->
+            fun fix(l: List<com.deanxworld.domain.model.FrontierRecord>) = l.map { if (it.id == id) it.copy(paper = paper, paperSource = source) else it }
+            c.copy(frontier = c.frontier.copy(recent = fix(c.frontier.recent), changed = fix(c.frontier.changed)))
+        }
+    }
+
+    override suspend fun setFrontierFocus(tags: Set<String>) {
+        db.withTransaction {
+            val w = db.worldStateDao().get() ?: return@withTransaction
+            db.worldStateDao().upsert(w.copy(frontierFocusTags = tags.sorted().joinToString(",")))
+        }
+        cache = cache?.let { it.copy(world = it.world.copy(frontierFocusTags = tags)) }
     }
 
     override suspend fun elders(limit: Int, offset: Int) = db.elderDao().page(limit.coerceIn(1, 100), offset.coerceAtLeast(0)).map { it.toDomain() }
@@ -75,6 +111,7 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
             db.civicDao().deletePolicies()
             db.civicDao().deleteLessons()
             db.elderDao().deleteAll()
+            db.frontierDao().deleteAll()
             db.projectDao().deleteAll()
             db.citizenDao().deleteAll()
             db.techDao().deleteAll()
@@ -100,6 +137,11 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
         if (civic.works.isNotEmpty()) db.civicDao().upsertWorks(civic.works.map { it.toEntity() })
         if (civic.policies.isNotEmpty()) db.civicDao().upsertPolicies(civic.policies.map { it.toEntity() })
         if (civic.lessons.isNotEmpty()) db.civicDao().upsertLessons(civic.lessons.map { it.toEntity() })
+        // Phase 6B: only frontier rows this advance created or changed (papers are written separately and kept).
+        val rows = (snapshot.frontier.open + snapshot.frontier.changed).distinctBy { it.id }.mapNotNull { r ->
+            r.toEntity()?.let { e -> if (e.paper == null) db.frontierDao().byId(e.id)?.let { old -> e.copy(paper = old.paper, paperSource = old.paperSource) } ?: e else e }
+        }
+        if (rows.isNotEmpty()) db.frontierDao().upsertAll(rows)
         if (newEvents.isNotEmpty()) db.simEventDao().insertAll(newEvents.map { it.toEntity() })
         if (newTrials.isNotEmpty()) db.prototypeTrialDao().insertAll(newTrials.map { it.toEntity() })
         // Phase 3: cap the logs so they never grow without bound.

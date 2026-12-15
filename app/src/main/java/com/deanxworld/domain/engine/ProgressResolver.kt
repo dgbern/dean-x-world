@@ -16,7 +16,7 @@ internal fun specialistOf(p: MProject): String? = when (p.base.kind) {
     ProjectKind.CONSTRUCTION -> SynthesisCatalog.ARCHITECT
     ProjectKind.CREATIVE -> SynthesisCatalog.LINGUIST
     ProjectKind.SOFTWARE -> SynthesisCatalog.SOFTWARE_ENGINEER
-    else -> p.base.techId?.let { TechCatalog.byId[it]?.specialistRoleId }
+    else -> p.base.techId?.let { com.deanxworld.domain.catalog.Techs.node(it)?.specialistRoleId }
 }
 
 /** Work rates, time-to-next-event, work application, completions and level-ups. Integer math only. */
@@ -34,6 +34,10 @@ internal class ProgressResolver(private val config: EngineConfig) {
         val raw = p.assignees.keys.sumOf { rate(s.citizen(it), p) }
         if (p.base.kind == ProjectKind.ARCHIVE || raw == 0L) return raw
         val pct = StyleRules.ratePct(StyleMix.of(s.team(p)))
+        // Phase 6B: research runs at the institutions' speed, throttled gently when the grid is short.
+        if (p.base.kind == ProjectKind.RESEARCH || p.base.kind == ProjectKind.PROTOTYPE) {
+            return maxOf(1L, raw * (100 + pct) * s.speedBp / 1_000_000L * s.throttleBp / 10_000L)
+        }
         return maxOf(1L, raw * (100 + pct) / 100)
     }
 
@@ -73,7 +77,12 @@ internal class ProgressResolver(private val config: EngineConfig) {
             s.log(SimEventType.PROJECT_COMPLETED, p.id.toString(), "Completed ${p.base.title}")
 
             val techId = p.base.techId ?: continue
-            val node = TechCatalog.byId.getValue(techId)
+            val node = com.deanxworld.domain.catalog.Techs.node(techId) ?: continue
+            if (node is com.deanxworld.domain.model.TechNode.Frontier) {
+                s.tech.remove(techId)
+                FrontierPlanner.onBreakthrough(s, node, p)
+                continue
+            }
             val t = s.tech.getValue(techId)
             t.status = TechStatus.UNLOCKED
             t.unlockedAt = s.worldTimeMs

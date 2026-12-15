@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
                     onDismissNotice = viewModel::dismissNotice,
                     loadElders = viewModel::elders,
                     countElders = viewModel::elderCount,
+                    frontier = com.deanxworld.ui.tech.FrontierUi(viewModel::frontierPage, viewModel::expandPaper),
                     debugContent = { modifier ->
                         val debug by debugViewModel.uiState.collectAsStateWithLifecycle()
                         DebugScreen(

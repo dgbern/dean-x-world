@@ -159,6 +159,8 @@ class FloatArrayBuilder {
 class RoamContext(val town: Town) {
     val walk = WalkMap(town)
     val spots: Map<Beat, List<Spot>>
+    /** Phase 6B: with the Cloud Archive, the Library comes to everyone: no more treks just to read. */
+    private val cloud = town.inputs.civic.established(com.deanxworld.domain.model.CivicKey.CLOUD_ARCHIVE)
 
     init {
         val out = HashMap<Beat, MutableList<Spot>>()
@@ -199,7 +201,7 @@ class RoamContext(val town: Town) {
                 Kind.LIBRARY, Kind.CAIRN, Kind.SCROLL_HALL -> {
                     add(Beat.STUDY, x, y, "Reading in the ${s.title}"); add(Beat.CULTURE, x, y, "Recording stories in the ${s.title}")
                     // Phase 6A: Builders, Engineers and Thinkers drop in to consult the people's memory.
-                    if (s.civicKey == "LIBRARY") add(Beat.LIBRARY, x, y, if (s.title == "Grand Library") "Studying past failures in the Grand Library" else "Consulting the Knowledge Archive")
+                    if (s.civicKey == "LIBRARY" && !cloud) add(Beat.LIBRARY, x, y, if (s.title == "Grand Library") "Studying past failures in the Grand Library" else "Consulting the Knowledge Archive")
                 }
                 Kind.HARBOR -> { add(Beat.NATURE, x, y, "Watching the boats at the harbor"); add(Beat.BUILD, x, y, "Mending nets at the harbor") }
                 Kind.MUSEUM -> add(Beat.CULTURE, x, y, "Touring the National Museum")
@@ -209,7 +211,12 @@ class RoamContext(val town: Town) {
                 Kind.WORKBENCH, Kind.KILN, Kind.FORGE -> add(Beat.BUILD, x, y, "Working at the ${s.title.lowercase()}")
                 Kind.STEAM_WORKS, Kind.WORKSHOP -> { add(Beat.BUILD, x, y, "Fetching parts from the ${s.title}"); add(Beat.TECH, x, y, "Tuning machines at the ${s.title}") }
                 Kind.TEST_FRAME, Kind.TEST_STAND -> add(Beat.TECH, x, y, "Checking the ${s.title.lowercase()}")
-                Kind.SERVER_TOWER -> add(Beat.TECH, x, y, "Maintaining the Computing Hub")
+                Kind.SERVER_TOWER -> add(Beat.TECH, x, y, if (s.title == "Computing Hub server") "Maintaining the Computing Hub" else "Tending the ${s.title}")
+                Kind.COOLING_UNIT -> add(Beat.TECH, x, y, "Checking the Data Center's cooling loops")
+                Kind.DAM -> { add(Beat.TECH, x, y, "Inspecting the dam's turbines"); add(Beat.NATURE, x, y, "Watching the spillway") }
+                Kind.NUCLEAR_PLANT -> add(Beat.TECH, x, y, "Monitoring the reactor")
+                Kind.WATER_PLANT -> { add(Beat.TECH, x, y, "Testing water quality"); add(Beat.CIVIC, x, y, "Testing water quality") }
+                Kind.HOSPITAL -> { add(Beat.STUDY, x, y, "Training at the Teaching Hospital"); add(Beat.CIVIC, x, y, "Visiting the Teaching Hospital") }
                 Kind.LAUNCHPAD -> add(Beat.TECH, x, y + 6f, "Inspecting the launch pad")
                 Kind.FUSION_PLANT -> add(Beat.TECH, x, y, "Monitoring the fusion plant")
                 Kind.WINDMILL, Kind.WATERWHEEL -> { add(Beat.TECH, x, y, "Servicing the ${s.title.lowercase()}"); add(Beat.BUILD, x, y, "Repairing the ${s.title.lowercase()}") }
@@ -283,6 +290,7 @@ class RoamContext(val town: Town) {
     }
 
     fun pick(beat: Beat, u: Float): Spot? {
+        if (beat == Beat.LIBRARY && cloud) return null // they read from the cloud where they work
         val l = spots[beat] ?: (if (beat == Beat.LIBRARY) spots[Beat.STUDY] else null) ?: spots.values.firstOrNull { it.isNotEmpty() } ?: return null
         return l[(u * l.size).toInt().coerceIn(0, l.lastIndex)]
     }

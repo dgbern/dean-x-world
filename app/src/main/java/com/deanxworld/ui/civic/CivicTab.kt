@@ -81,6 +81,7 @@ fun CivicTab(
             if (pending > 0) Text("$pending specialist need(s) waiting for seeding", style = MaterialTheme.typography.bodySmall)
         }
         item { GovernmentSection(s) }
+        item { TelemetryCard(s) }
         item {
             SectionTitle("Hall of Elders · $elderTotal")
             if (elderTotal == 0) {
@@ -200,3 +201,79 @@ private fun ElderItem(e: com.deanxworld.domain.model.Elder) {
         }
     }
 }
+
+/**
+ * Phase 6B: the island's systems at a glance. A row appears only once the people have discovered
+ * that system, so a young world shows nothing here and the card stays out of the way.
+ */
+@Composable
+private fun TelemetryCard(s: WorldSnapshot) {
+    val t = remember(s) { com.deanxworld.domain.usecase.SystemsView.telemetry(s) }
+    val anything = t.powerKnown || t.waterKnown || t.medicalKnown || t.ai != null || t.archive != null || t.frontierTotal > 0
+    if (!anything) return
+    Column {
+        SectionTitle("Island telemetry")
+        androidx.compose.material3.Surface(
+            shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (t.powerKnown) Meter(
+                    "Power", "${t.supplyMw} MW supply · ${t.demandMw} MW demand",
+                    t.demandMw.toFloat() / t.supplyMw.coerceAtLeast(1), t.demandMw > t.supplyMw,
+                )
+                if (t.waterKnown) Meter(
+                    "Water & cooling", "${t.waterLoad} of ${t.waterCapacity} m³/day",
+                    t.waterLoad.toFloat() / t.waterCapacity.coerceAtLeast(1), t.waterLoad > t.waterCapacity,
+                )
+                if (t.computeKnown) Meter("Data Center compute", "${t.computeLoadPct}% load", t.computeLoadPct / 100f, false)
+                if (t.throttlePct < 100) Line("Grid strain", "research slowed to ${t.throttlePct}% while engineers expand capacity", warn = true)
+                if (t.medicalKnown) Meter(
+                    "Medical Index", "${t.medicalIndex}/100" + if (t.longevityYears > 0) " · lifespans +${t.longevityYears} yrs" else "",
+                    t.medicalIndex / 100f, false,
+                )
+                if (t.researchPaceX10 > 10) Line("Research pace", "${t.researchPaceX10 / 10}.${t.researchPaceX10 % 10}× (institutions; never past 3×)")
+                Line("Institutional memory", com.deanxworld.domain.usecase.CivicView.library(s))
+                t.archive?.let { Line("Cloud Archive", it.substringAfter("(").removeSuffix(")")) }
+                t.ai?.let { Line("Island AI", it.substringAfter("(").removeSuffix(")")) }
+                if (t.frontierTotal > 0 || t.activeHypothesis != null) Line(
+                    "Research Frontier",
+                    "${t.frontierTotal} breakthrough${if (t.frontierTotal == 1) "" else "s"}" +
+                        (t.activeHypothesis?.let { " · now: $it" } ?: "") +
+                        (if (t.focus.isNotEmpty()) " · focus: ${t.focus.joinToString()}" else ""),
+                )
+                s.civic.government?.let { g ->
+                    Line("Government", g.form.label + " · " + com.deanxworld.domain.engine.Governance.leaderLine(g) +
+                        (s.civic.policies.lastOrNull()?.let { " · ${it.name}" } ?: ""))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Meter(label: String, value: String, fraction: Float, warn: Boolean) {
+    Column {
+        Row(Modifier.fillMaxWidth()) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(value, style = MaterialTheme.typography.bodySmall, color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LinearProgressIndicator(
+            progress = { fraction.coerceIn(0f, 1f) },
+            color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun Line(label: String, value: String, warn: Boolean = false) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(label, Modifier.weight(0.42f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            value, Modifier.weight(0.58f), style = MaterialTheme.typography.bodySmall,
+            color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+

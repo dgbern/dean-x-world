@@ -170,3 +170,26 @@ interface ElderDao {
     @Query("SELECT COUNT(*) FROM elder") fun observeCount(): Flow<Int>
     @Query("DELETE FROM elder") suspend fun deleteAll()
 }
+
+/** Phase 6B: the frontier. Ticks never read history: only open rows, the latest few, and GROUP BY aggregates. */
+@Dao
+interface FrontierDao {
+    @Upsert suspend fun upsertAll(items: List<com.deanxworld.data.db.entity.FrontierNodeEntity>)
+    @Query("SELECT * FROM frontier_tech_node WHERE status != 'UNLOCKED' ORDER BY discoveredAtWorldMs, id")
+    suspend fun open(): List<com.deanxworld.data.db.entity.FrontierNodeEntity>
+    @Query("SELECT * FROM frontier_tech_node WHERE status = 'UNLOCKED' ORDER BY unlockedAtWorldMs DESC, id LIMIT :limit")
+    suspend fun recent(limit: Int): List<com.deanxworld.data.db.entity.FrontierNodeEntity>
+    @Query("SELECT pairId, COUNT(*) AS n FROM frontier_tech_node WHERE status = 'UNLOCKED' GROUP BY pairId")
+    suspend fun pairCounts(): List<com.deanxworld.data.db.entity.PairCount>
+    @Query("SELECT pairId, mechanism, MAX(depth) AS depth FROM frontier_tech_node GROUP BY pairId, mechanism")
+    suspend fun depths(): List<com.deanxworld.data.db.entity.LineDepth>
+    @Query("SELECT effect, COUNT(*) AS n FROM frontier_tech_node WHERE status = 'UNLOCKED' GROUP BY effect")
+    suspend fun effectCounts(): List<com.deanxworld.data.db.entity.EffectCount>
+    @Query("SELECT * FROM frontier_tech_node WHERE status = 'UNLOCKED' AND (disciplineA = :d OR disciplineB = :d) ORDER BY unlockedAtWorldMs DESC, id LIMIT :limit OFFSET :offset")
+    suspend fun page(d: String, limit: Int, offset: Int): List<com.deanxworld.data.db.entity.FrontierNodeEntity>
+    @Query("SELECT * FROM frontier_tech_node WHERE id = :id") suspend fun byId(id: String): com.deanxworld.data.db.entity.FrontierNodeEntity?
+    @Query("UPDATE frontier_tech_node SET paper = :paper, paperSource = :source WHERE id = :id")
+    suspend fun setPaper(id: String, paper: String, source: String)
+    @Query("DELETE FROM frontier_tech_node") suspend fun deleteAll()
+}
+

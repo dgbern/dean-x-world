@@ -19,6 +19,8 @@ data class WorldState(
     val lastDigestWorldMs: Long = 0,
     /** Phase 6A: the highest citizen id ever used, so a retired citizen's id is never reused. */
     val citizenIdHigh: Long = 0,
+    /** Phase 6B: frontier disciplines the Creator asked the people to favour (FrontierDiscipline names). */
+    val frontierFocusTags: Set<String> = emptySet(),
 )
 
 data class Role(
@@ -83,22 +85,119 @@ data class TechState(
     val unlockedAtWorldMs: Long? = null,
 )
 
-/** Static definition of a tech node (lives in code, not in Room). */
-data class TechNode(
-    val id: String,
-    val name: String,
-    val era: Int,
+/**
+ * A research node. [Core] nodes are the static [com.deanxworld.domain.catalog.TechCatalog];
+ * Phase 6B [Frontier] nodes are discovered procedurally, kept in Room's `frontier_tech_node`,
+ * and fully described by their id (see [com.deanxworld.domain.catalog.FrontierCatalog]).
+ */
+sealed interface TechNode {
+    val id: String
+    val name: String
+    val era: Int
     /** Work points: 100 = one focus-day of a level-1 specialist. */
-    val cost: Long,
-    val disciplineRoleId: String,
-    val prerequisites: List<String>,
+    val cost: Long
+    val disciplineRoleId: String
+    val prerequisites: List<String>
     /** Synthesized specialist that helps this tech (Phase 2). Not a hard requirement. */
-    val specialistRoleId: String? = null,
+    val specialistRoleId: String?
     /** A second specialist whose absence can be the root cause of a failed prototype. */
-    val retrySpecialistRoleId: String? = null,
+    val retrySpecialistRoleId: String?
     /** Hands-on techs roll for success when their work is done. */
-    val isPrototype: Boolean = false,
+    val isPrototype: Boolean
+
+    /** Static definition of a tech node (lives in code, not in Room). */
+    data class Core(
+        override val id: String,
+        override val name: String,
+        override val era: Int,
+        override val cost: Long,
+        override val disciplineRoleId: String,
+        override val prerequisites: List<String>,
+        override val specialistRoleId: String? = null,
+        override val retrySpecialistRoleId: String? = null,
+        override val isPrototype: Boolean = false,
+    ) : TechNode
+
+    /** Phase 6B: one step of a real-world engineering line, born of two mature disciplines. */
+    data class Frontier(
+        override val id: String,
+        override val name: String,
+        override val cost: Long,
+        override val disciplineRoleId: String,
+        override val specialistRoleId: String?,
+        override val retrySpecialistRoleId: String?,
+        override val isPrototype: Boolean,
+        val pairId: String,
+        val disciplineA: FrontierDiscipline,
+        val disciplineB: FrontierDiscipline,
+        val mechanismKey: String,
+        val mechanism: String,
+        val depth: Int,
+        val effect: FrontierEffect,
+    ) : TechNode {
+        override val era: Int get() = 5
+        override val prerequisites: List<String> get() = emptyList()
+        /** Institutional Memory keeps frontier lessons per discipline pair, so it never grows without bound. */
+        val lessonKey: String get() = "F:$pairId"
+    }
+}
+
+/** Phase 6B: the mature branches a frontier pair draws on, each opened by its capstone core techs. */
+enum class FrontierDiscipline(val label: String, val capstones: List<String>, val seedRoleId: String, val specialistRoleId: String, val keywords: List<String>) {
+    MATERIALS("Materials", listOf("STEEL_CONSTRUCTION", "ELECTRONICS"), "MAKER", "MATERIALS_SCIENTIST", listOf("material", "concrete", "alloy", "battery", "batteries")),
+    CIVIL("Civil & Structural", listOf("CIVIL_ENGINEERING", "STEEL_CONSTRUCTION"), "BUILDER", "ARCHITECT", listOf("civil", "structur", "bridge", "building")),
+    AI("Artificial Intelligence", listOf("ARTIFICIAL_INTELLIGENCE"), "THINKER", "AI_ARCHITECT", listOf(" ai ", "artificial intelligence", "machine learning")),
+    MEDICINE("Medicine", listOf("TEACHING_HOSPITALS"), "OBSERVER", "PHYSICIAN", listOf("medic", "health", "hospital", "doctor", "disease", "gamot", "kalusugan")),
+    THERMODYNAMICS("Thermodynamics", listOf("INTERNAL_COMBUSTION", "ELECTRIC_GRID"), "MAKER", "MECHANICAL_ENGINEER", listOf("thermo", "heat", "cooling", "engine")),
+    COMPUTING("Computing", listOf("DATA_CENTERS"), "THINKER", "SYSTEMS_ENGINEER", listOf("comput", "data center", "software", "server")),
+    NUCLEAR("Nuclear Engineering", listOf("NUCLEAR_POWER"), "THINKER", "PHYSICIST", listOf("nuclear", "reactor", "fission")),
+    BIOLOGY("Life Sciences", listOf("GENETICS"), "OBSERVER", "LIFE_SCIENTIST", listOf("biolog", "life science", "gene", "genetic", "biotech")),
+    WATER("Water Systems", listOf("WATER_RECYCLING"), "BUILDER", "CHEMIST", listOf("water", "tubig", "desalin", "sanitation")),
+    ROBOTICS("Robotics", listOf("ROBOTICS"), "MAKER", "SYSTEMS_ENGINEER", listOf("robot")),
+    MANUFACTURING("Manufacturing", listOf("INDUSTRIAL_ORGANIZATION", "PRECISION_TOOLS"), "MAKER", "MECHANICAL_ENGINEER", listOf("manufactur", "factory", "factories", "production")),
+    ENERGY("Energy & Grid", listOf("HYDROELECTRIC_DAM", "ELECTRIC_GRID"), "BUILDER", "ELECTRICAL_ENGINEER", listOf("energy", "power", "grid", "solar", "electric", "kuryente")),
+    AEROSPACE("Aerospace", listOf("ROCKETRY"), "MAKER", "AEROSPACE_ENGINEER", listOf("aerospace", "space", "satellite", "rocket", "flight")),
+}
+
+/** Phase 6B: what a frontier breakthrough improves; every effect saturates (DESIGN.md §11). */
+enum class FrontierEffect(val label: String) {
+    RESEARCH("research speed"), DEMAND("lower power demand"), GENERATION("generation efficiency"),
+    MEDICAL("medicine"), WATER("water capacity"),
+}
+
+enum class FrontierStatus { AVAILABLE, RESEARCHING, UNLOCKED }
+
+/** Phase 6B: a discovered frontier node's progress (its definition comes from its id). */
+data class FrontierRecord(
+    val id: String,
+    val status: FrontierStatus,
+    val discoveredAtWorldMs: Long,
+    val unlockedAtWorldMs: Long? = null,
+    /** The instant local abstract, written when the breakthrough lands. */
+    val abstract: String? = null,
+    /** The full paper, cached forever once generated (Gemini or the honest offline draft). */
+    val paper: String? = null,
+    val paperSource: String? = null,
 )
+
+/**
+ * Phase 6B: the frontier as the engine sees it: bounded by design. Only open nodes, the latest
+ * few breakthroughs, per-line depths and per-pair counts are loaded; never the whole history.
+ */
+data class FrontierState(
+    val open: List<FrontierRecord> = emptyList(),
+    val recent: List<FrontierRecord> = emptyList(),
+    /** "pairId|mechanismKey" -> highest depth discovered so far. */
+    val depths: Map<String, Int> = emptyMap(),
+    /** pairId -> breakthroughs. */
+    val pairCounts: Map<String, Int> = emptyMap(),
+    /** Breakthroughs per effect, the persisted aggregate behind every frontier bonus. */
+    val effectPoints: Map<FrontierEffect, Int> = emptyMap(),
+    /** Rows the last advance created or changed (the repository writes these; the engine ignores them). */
+    val changed: List<FrontierRecord> = emptyList(),
+) {
+    val total: Int get() = pairCounts.values.sum()
+}
 
 enum class ProjectKind {
     RESEARCH, ARCHIVE, PROTOTYPE,
@@ -151,6 +250,8 @@ enum class SimEventType {
     ARTIFACT_READY, PREFERENCE_LEARNED,
     // Phase 6A
     CIVIC_PROPOSED, CIVIC_ESTABLISHED, GOVERNMENT_FORMED, GOVERNMENT_REFORMED, LEADER_CHOSEN, POLICY_PASSED, CITIZEN_RETIRED,
+    // Phase 6B
+    CITIZEN_RETRAINED, GRID_STRAINED, FRONTIER_OPENED, FRONTIER_BREAKTHROUGH,
 }
 
 enum class NeedReason { SPECIALIST_ABSENT, PROTOTYPE_FAILURE, PARENT_OF, DEBUG }
@@ -205,6 +306,8 @@ data class WorldSnapshot(
     val focusTechIds: Set<String> = emptySet(),
     /** Phase 6A: government, districts, the library, policies and institutional memory. */
     val civic: CivicState = CivicState(),
+    /** Phase 6B: the bounded view of the research frontier. */
+    val frontier: FrontierState = FrontierState(),
 )
 
 // ---- Phase 6A: civic life ----
@@ -229,13 +332,21 @@ data class Government(
 )
 
 /** Districts and civic buildings that emerge when the people are ready (DESIGN.md §10). */
-enum class CivicKey(val label: String, val isDistrict: Boolean) {
+enum class CivicKey(val label: String, val isDistrict: Boolean, val isFacility: Boolean = false) {
     GRAND_LIBRARY("Grand Library", false),
     PORT_TOWN("Port Town", true),
     TECH_DISTRICT("Tech & University District", true),
     RESIDENTIAL_PARKS("Residential & Parks District", true),
     CAPITOL("Capitol District", true),
     HERITAGE_ZONE("Protected Heritage Zone", false),
+    // Phase 6B: utilities and institutions, proposed by UtilityPlanner (same storage, own stream)
+    WATER_PLANT("Water Treatment & Recycling Plant", false, true),
+    HYDRO_DAM("Hydroelectric Dam", false, true),
+    NUCLEAR_PLANT("Nuclear Power Plant", false, true),
+    DATA_CENTER("Data Center", false, true),
+    TEACHING_HOSPITAL("Teaching Hospital", false, true),
+    ISLAND_AI("The Island's Own AI", false, true),
+    CLOUD_ARCHIVE("Digitized Cloud Archive", false, true),
 }
 
 enum class CivicStatus { BUILDING, ESTABLISHED }

@@ -463,6 +463,62 @@ object Sprites {
         "nnnnnnnnnnnnnnnnnn",
         "SSSSSSSSSSSSSSSSSS",
     )
+    // Phase 6B: utilities and medicine.
+    val DAM = Sprite.parse(
+        "SsssssssS",
+        "SsmmmmmsS",
+        "SsMkMkMsS",
+        "SsmmmmmsS",
+        "SSSSSSSSS",
+        "vXvXvXvXv",
+        ".vXvXvXv.",
+    )
+    val NUCLEAR_PLANT = Sprite.parse(
+        "..pp...............",
+        "..pp.......mmmmm...",
+        ".mmmm.....mpppppm..",
+        ".mppm.....mpppppm..",
+        "..mm.......mpppm...",
+        "..mm.......mpppm...",
+        ".mppm.....mpppppm..",
+        "mppppm....mpppppm..",
+        "mppppm.mmmmmmmmmmmm",
+        "mppppm.mGGmGGmGGmGm",
+        "mppppm.mmmmmmmmmmmm",
+        "MMMMMMMMMMMMkkMMMMM",
+    )
+    val WATER_PLANT = Sprite.parse(
+        "..............",
+        ".bbbb...bbbb..",
+        "bVVVVb.bVVVVb.",
+        "bvvvvb.bvvvvb.",
+        "bVVVVb.bVVVVb.",
+        "bbbbbbaaaaaaaa",
+        "ssssssaGGaGGaa",
+        "SSSSSSaaaakaaa",
+    )
+    val HOSPITAL = Sprite.parse(
+        "......pppp......",
+        "......prrp......",
+        "......rrrr......",
+        "......prrp......",
+        "pppppppppppppppp",
+        "pGGpGGpGGpGGpGGp",
+        "pppppppppppppppp",
+        "pGGpGGpGGpGGpGGp",
+        "pppppppppppppppp",
+        "pGGpGGpkkpGGpGGp",
+        "pppppppkkppppppp",
+        "SSSSSSSSSSSSSSSS",
+    )
+    val COOLING_UNIT = Sprite.parse(
+        ".mmmmmm.",
+        "mMkMkMkm",
+        "mmmmmmmm",
+        "mCCmmCCm",
+        "mmmmmmmm",
+        "MMMMMMMM",
+    )
     val ARCH = Sprite.parse(
         "...oooooooo...",
         "ssssssssssssss",
@@ -634,6 +690,11 @@ object SpriteFor {
         Kind.HARBOR -> Sprites.HARBOR
         Kind.MUSEUM -> Sprites.MUSEUM
         Kind.SEAT -> Motifs.sprite(com.deanxworld.domain.model.Motif.GRAND_HALL, 2, s.variant)
+        Kind.DAM -> Sprites.DAM
+        Kind.NUCLEAR_PLANT -> Sprites.NUCLEAR_PLANT
+        Kind.WATER_PLANT -> Sprites.WATER_PLANT
+        Kind.HOSPITAL -> Sprites.HOSPITAL
+        Kind.COOLING_UNIT -> Sprites.COOLING_UNIT
         Kind.PARK, Kind.MEGASTRUCTURE, Kind.BRIDGE -> null
     }
 }

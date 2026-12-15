@@ -284,6 +284,26 @@ object GeminiChat {
                 if (v.elderCount > 0) put("hallOfElders", JSONObject().put("count", v.elderCount).put("notable", JSONArray(v.elders)))
             })
         }
+        w.systems?.let { v ->
+            put("systems", JSONObject().apply {
+                v.power?.let { put("power", it) }
+                v.water?.let { put("waterCooling", it) }
+                v.compute?.let { put("compute", it) }
+                v.medicine?.let { put("medicine", it) }
+                v.ai?.let { put("islandAI", it) }
+                v.archive?.let { put("cloudArchive", it) }
+                v.researchPace?.let { put("researchPace", it) }
+                v.frontier?.let { f ->
+                    put("researchFrontier", JSONObject().apply {
+                        put("breakthroughs", f.total)
+                        if (f.byDiscipline.isNotEmpty()) put("byDiscipline", JSONObject(f.byDiscipline as Map<*, *>))
+                        f.activeHypothesis?.let { put("activeHypothesis", it) }
+                        if (f.recentBreakthroughs.isNotEmpty()) put("recent", JSONArray(f.recentBreakthroughs.take(5)))
+                        if (f.focus.isNotEmpty()) put("creatorFocus", JSONArray(f.focus))
+                    })
+                }
+            })
+        }
     }
 
     private const val RULES = """
@@ -300,6 +320,7 @@ Choose actionType:
 - ANSWER: the Creator asks you directly for real-world knowledge that needs a substantive, structured answer now (explain, how to, compare, summarize, give me steps, quick guide, "paano...", "ano ang..."). reply = ONE short in-character sentence presenting it (the full answer is written separately); topic = the question in a few words. Questions about the island or its people are CONVERSE.
 - REVISE: change a finished work (workId = its id; critique = what to change).
 When you act, say warmly in the reply that the people begin now; if civic.leader exists, say you carry the word to them by title (the people's own government carries it out).
+frontierFocus: only when the Creator asks the people to focus or prioritize research fields, the field names (Materials, Civil, AI, Medicine, Thermodynamics, Computing, Nuclear, Biology, Water, Robotics, Manufacturing, Energy, Aerospace); [] when they ask to drop the focus; otherwise omit. It can go with any actionType.
 The Prophet's Sanctuary is yours; the government sits in its own seat (civic.seatOfGovernment). tasteRules: only when the Creator states a lasting taste (e.g. "I love gold trim"), as short imperative rules; otherwise empty.
 """
 
@@ -339,6 +360,8 @@ The Prophet's Sanctuary is yours; the government sits in its own seat (civic.sea
             for (f in listOf("targetBuilding", "motif", "projectTitle", "summary", "structure", "techId", "form", "topic", "critique", "deliverable")) put(f, str())
             put("workId", JSONObject().put("type", "INTEGER").put("nullable", true))
             put("tasteRules", JSONObject().put("type", "ARRAY").put("items", JSONObject().put("type", "STRING")))
+            // Phase 6B: optional and additive; older replies without it parse exactly as before.
+            put("frontierFocus", JSONObject().put("type", "ARRAY").put("nullable", true).put("items", JSONObject().put("type", "STRING")))
         }).put("required", JSONArray(listOf("reply", "actionType")))
     }
 
@@ -395,7 +418,11 @@ The Prophet's Sanctuary is yours; the government sits in its own seat (civic.sea
         }
         val rules = o.optJSONArray("tasteRules")?.let { a -> (0 until a.length()).map { a.optString(it).trim() } }
             .orEmpty().filter { it.length in 4..140 }.take(2)
-        return com.deanxworld.domain.prophet.ChatReply(reply, action, rules, opt("summary")?.take(200), GeminiProtocol.SOURCE)
+        val focus = if (o.has("frontierFocus") && !o.isNull("frontierFocus")) o.optJSONArray("frontierFocus")?.let { a ->
+            com.deanxworld.domain.prophet.FrontierFocus.normalize((0 until a.length()).map { a.optString(it) })
+                .takeIf { it.isNotEmpty() || a.length() == 0 }
+        } else null
+        return com.deanxworld.domain.prophet.ChatReply(reply, action, rules, opt("summary")?.take(200), GeminiProtocol.SOURCE, focus)
     }
 }
 

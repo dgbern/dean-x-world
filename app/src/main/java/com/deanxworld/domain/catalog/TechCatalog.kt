@@ -6,6 +6,8 @@ import com.deanxworld.domain.catalog.RoleCatalog.OBSERVER
 import com.deanxworld.domain.catalog.RoleCatalog.ORGANIZER
 import com.deanxworld.domain.catalog.RoleCatalog.STORYTELLER
 import com.deanxworld.domain.catalog.RoleCatalog.THINKER
+import com.deanxworld.domain.catalog.SynthesisCatalog.LIFE_SCIENTIST
+import com.deanxworld.domain.catalog.SynthesisCatalog.PHYSICIAN
 import com.deanxworld.domain.model.TechNode
 
 /**
@@ -25,12 +27,15 @@ object TechCatalog {
     private const val ERA4 = 300_000L * 100
     private const val ERA5 = 600_000L * 100
 
-    private fun n(id: String, name: String, era: Int, role: String, vararg pre: String): TechNode {
+    private fun n(id: String, name: String, era: Int, role: String, vararg pre: String): TechNode.Core {
         val cost = when (era) { 0 -> ERA0; 1 -> ERA1; 2 -> ERA2; 3 -> ERA3; 4 -> ERA4; else -> ERA5 }
-        return TechNode(id, name, era, cost, role, pre.toList())
+        return TechNode.Core(id, name, era, cost, role, pre.toList())
     }
 
-    private val baseNodes: List<TechNode> = listOf(
+    /** Phase 5 eras' last cost, the base for frontier nodes. */
+    const val FRONTIER_BASE_COST = ERA5
+
+    private val baseNodes: List<TechNode.Core> = listOf(
         // Era 0 — Primordial
         n("SPOKEN_LANGUAGE", "Spoken Language", 0, STORYTELLER),
         n("FIRE_MASTERY", "Fire Mastery", 0, MAKER),
@@ -91,6 +96,20 @@ object TechCatalog {
         n("INTERPLANETARY_SOCIETY", "Interplanetary Society", 5, ORGANIZER, "ORBITAL_SATELLITES", "SPACE_HABITATS"),
         n("MEGASTRUCTURES", "Megastructures", 5, BUILDER, "SPACE_HABITATS", "FUSION_POWER"),
         n("SPACE_ELEVATOR", "Space Elevator", 5, BUILDER, "MEGASTRUCTURES", "STEEL_CONSTRUCTION"),
+        // Phase 6B — Medicine & Life Sciences (no upper era bound: each opens when its prerequisites are known)
+        n("ANATOMY", "Anatomy", 1, OBSERVER, "PHILOSOPHY", "WRITING"),
+        n("MICROBIOLOGY", "Microbiology", 2, OBSERVER, "ANATOMY", "OPTICS"),
+        n("SURGERY", "Surgery", 2, MAKER, "ANATOMY", "CHEMISTRY"),
+        n("VACCINES", "Vaccines", 3, THINKER, "MICROBIOLOGY", "CHEMISTRY"),
+        n("TEACHING_HOSPITALS", "Teaching Hospitals", 3, ORGANIZER, "SURGERY", "UNIVERSITIES"),
+        n("GENETICS", "Genetics", 4, THINKER, "MICROBIOLOGY", "COMPUTING"),
+        n("LONGEVITY_MEDICINE", "Longevity Medicine", 5, THINKER, "GENETICS", "TEACHING_HOSPITALS"),
+        // Phase 6B — Utilities
+        n("WATER_TREATMENT", "Water Treatment", 2, BUILDER, "CHEMISTRY", "CIVIL_ENGINEERING"),
+        n("HYDROELECTRIC_DAM", "Hydroelectric Dams", 3, BUILDER, "ELECTRIC_GRID", "STEEL_CONSTRUCTION"),
+        n("NUCLEAR_POWER", "Nuclear Power", 4, THINKER, "MODERN_PHYSICS", "ELECTRIC_GRID", "STEEL_CONSTRUCTION"),
+        n("WATER_RECYCLING", "Water Recycling", 4, BUILDER, "WATER_TREATMENT", "ELECTRONICS"),
+        n("DATA_CENTERS", "Data Centers", 4, ORGANIZER, "COMPUTER_NETWORKS", "ELECTRIC_GRID"),
     )
 
     /** Phase 2: the synthesized specialist each tech benefits from (Era 0 has none). */
@@ -121,6 +140,12 @@ object TechCatalog {
             "ROCKETRY" to ROCKET_SCIENTIST, "ORBITAL_SATELLITES" to ROCKET_SCIENTIST,
             "SPACE_HABITATS" to MEGASTRUCTURE_BUILDER, "MEGASTRUCTURES" to MEGASTRUCTURE_BUILDER,
             "SPACE_ELEVATOR" to MEGASTRUCTURE_BUILDER,
+            // Phase 6B
+            "ANATOMY" to PHYSICIAN, "SURGERY" to PHYSICIAN, "TEACHING_HOSPITALS" to PHYSICIAN,
+            "MICROBIOLOGY" to LIFE_SCIENTIST, "VACCINES" to LIFE_SCIENTIST, "GENETICS" to LIFE_SCIENTIST,
+            "LONGEVITY_MEDICINE" to LIFE_SCIENTIST,
+            "WATER_TREATMENT" to CHEMIST, "WATER_RECYCLING" to CHEMIST,
+            "HYDROELECTRIC_DAM" to ELECTRICAL_ENGINEER, "NUCLEAR_POWER" to PHYSICIST, "DATA_CENTERS" to SYSTEMS_ENGINEER,
         )
     }
 
@@ -131,6 +156,11 @@ object TechCatalog {
         "ROCKETRY" to SynthesisCatalog.AEROSPACE_ENGINEER,
         "ARTIFICIAL_INTELLIGENCE" to SynthesisCatalog.SYSTEMS_ENGINEER,
         "SPACE_HABITATS" to SynthesisCatalog.SYSTEMS_ENGINEER,
+        // Phase 6B: a meltdown scare calls for systems engineering; an overheating hall for electrical engineers.
+        "NUCLEAR_POWER" to SynthesisCatalog.SYSTEMS_ENGINEER,
+        "DATA_CENTERS" to SynthesisCatalog.ELECTRICAL_ENGINEER,
+        "HYDROELECTRIC_DAM" to SynthesisCatalog.ARCHITECT,
+        "SURGERY" to SynthesisCatalog.LIFE_SCIENTIST,
     )
 
     /** Phase 2: the 11 hands-on techs that roll for success when their work is done. */
@@ -142,9 +172,11 @@ object TechCatalog {
         "ELECTRONICS", "COMPUTING", "ROBOTICS", "ARTIFICIAL_INTELLIGENCE",
         "AERONAUTICS", "ROCKETRY", "ORBITAL_SATELLITES", "FUSION_POWER", "SPACE_HABITATS",
         "MEGASTRUCTURES", "SPACE_ELEVATOR",
+        // Phase 6B
+        "SURGERY", "VACCINES", "WATER_TREATMENT", "HYDROELECTRIC_DAM", "NUCLEAR_POWER", "WATER_RECYCLING", "DATA_CENTERS",
     )
 
-    val nodes: List<TechNode> = baseNodes.map {
+    val nodes: List<TechNode.Core> = baseNodes.map {
         it.copy(
             specialistRoleId = specialists[it.id],
             retrySpecialistRoleId = retrySpecialists[it.id],
@@ -152,7 +184,11 @@ object TechCatalog {
         )
     }
 
-    val byId: Map<String, TechNode> = nodes.associateBy { it.id }
+    val byId: Map<String, TechNode.Core> = nodes.associateBy { it.id }
+
+    /** Phase 6B: the Medicine & Life Sciences and Utilities branches (for the Tech Tree's grouping). */
+    val medicineIds = listOf("ANATOMY", "MICROBIOLOGY", "SURGERY", "VACCINES", "TEACHING_HOSPITALS", "GENETICS", "LONGEVITY_MEDICINE")
+    val utilityIds = listOf("WATER_TREATMENT", "HYDROELECTRIC_DAM", "NUCLEAR_POWER", "WATER_RECYCLING", "DATA_CENTERS")
 
     fun eraName(era: Int): String = eraNames.getOrElse(era) { "Era $era" }
 }

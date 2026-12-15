@@ -28,10 +28,12 @@ import com.deanxworld.domain.model.WorldState
 fun WorldStateEntity.toDomain() = WorldState(
     worldTimeMs, lastRealTimeMs, timeScale, rngSeed, rngState, currentEra, populationCap,
     lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs, citizenIdHigh,
+    frontierFocusTags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
 )
 fun WorldState.toEntity() = WorldStateEntity(
     1, worldTimeMs, lastRealTimeMs, timeScale, rngSeed, rngState, currentEra, populationCap,
     lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs, citizenIdHigh,
+    frontierFocusTags.sorted().joinToString(","),
 )
 
 fun RoleEntity.toDomain() = Role(id, name, tier, parentRoleAId, parentRoleBId, createdAtWorldMs)
@@ -116,3 +118,18 @@ fun ArtifactEntity.toDomain() = Artifact(id, commandId, version, title, format, 
 fun Artifact.toEntity() = ArtifactEntity(id, commandId, version, title, format, content, source, critique, createdAtWorldMs, intro)
 fun DivinePreferenceEntity.toDomain() = DivinePreference(id, rule, sourceCommandId, createdAtWorldMs, active)
 fun DivinePreference.toEntity() = DivinePreferenceEntity(id, rule, sourceCommandId, createdAtWorldMs, active)
+
+// ---- Phase 6B ----
+fun com.deanxworld.data.db.entity.FrontierNodeEntity.toDomain() = com.deanxworld.domain.model.FrontierRecord(
+    id, com.deanxworld.domain.model.FrontierStatus.valueOf(status), discoveredAtWorldMs, unlockedAtWorldMs, abstract, paper, paperSource,
+)
+
+/** Null if the id no longer names a curated node (never written then). */
+fun com.deanxworld.domain.model.FrontierRecord.toEntity(): com.deanxworld.data.db.entity.FrontierNodeEntity? {
+    val n = com.deanxworld.domain.catalog.FrontierCatalog.node(id) ?: return null
+    return com.deanxworld.data.db.entity.FrontierNodeEntity(
+        id, n.pairId, n.disciplineA.name, n.disciplineB.name, n.mechanismKey, n.depth, n.name, n.effect.name, status.name,
+        discoveredAtWorldMs, unlockedAtWorldMs, abstract, paper, paperSource,
+    )
+}
+

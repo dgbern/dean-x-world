@@ -189,6 +189,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun elders(limit: Int, offset: Int): List<com.deanxworld.domain.model.Elder> = container.worldRepository.elders(limit, offset)
     suspend fun elderCount(): Int = container.worldRepository.elderCount()
 
+    /** Phase 6B: the Research Frontier, a page at a time, and a paper on the Creator's tap (never in the sim loop). */
+    suspend fun frontierPage(d: com.deanxworld.domain.model.FrontierDiscipline, limit: Int, offset: Int) = container.frontier.page(d, limit, offset)
+    suspend fun expandPaper(id: String): com.deanxworld.domain.usecase.FrontierPaperUseCase.Paper? =
+        runCatching { container.frontier.expand(id) }.getOrNull()
+
     fun revise(commandId: Long, critique: String) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.Default) { container.revise(commandId, critique) }

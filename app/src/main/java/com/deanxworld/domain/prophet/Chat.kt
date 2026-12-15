@@ -40,6 +40,35 @@ data class LiveWorld(
     val recentEvents: List<String>,
     /** Phase 6A: government, towns, library and elders. */
     val civic: CivicFacts? = null,
+    /** Phase 6B: grid, medicine, AI/cloud and a bounded frontier summary; only what the people have discovered. */
+    val systems: SystemsFacts? = null,
+)
+
+/** Phase 6B: the island's systems, compact for the Prophet. Every field is null until discovered. */
+data class SystemsFacts(
+    /** e.g. "Supply 312 MW vs demand 298 MW (ok)". */
+    val power: String? = null,
+    /** e.g. "Water/cooling 5,400 of 6,300 m³/day". */
+    val water: String? = null,
+    /** e.g. "Data Center compute load 75%". */
+    val compute: String? = null,
+    /** e.g. "Medical Index 64/100; lifespans +6 years". */
+    val medicine: String? = null,
+    /** e.g. "The Island's Own AI (online)". */
+    val ai: String? = null,
+    val archive: String? = null,
+    /** e.g. "Research pace 1.8x (cap 3x)". */
+    val researchPace: String? = null,
+    val frontier: FrontierSummary? = null,
+)
+
+/** Bounded, whatever the world's age: counts per discipline, the work in hand, and the latest few. */
+data class FrontierSummary(
+    val total: Int,
+    val byDiscipline: Map<String, Int>,
+    val activeHypothesis: String?,
+    val recentBreakthroughs: List<String>,
+    val focus: List<String>,
 )
 
 /** Phase 6A: the island's civic life, compact for the Prophet. */
@@ -97,4 +126,6 @@ data class ChatReply(
     val summary: String? = null,
     /** "GEMINI" or "LOCAL". */
     val source: String,
+    /** Phase 6B: FrontierDiscipline names the Creator asked to favour; empty clears; null leaves it as is. */
+    val frontierFocus: List<String>? = null,
 )

@@ -39,6 +39,8 @@ data class WorldStateEntity(
     val lastDigestWorldMs: Long,
     // v7
     val citizenIdHigh: Long = 0,
+    // v8: comma-separated FrontierDiscipline names the Creator asked the people to favour
+    val frontierFocusTags: String = "",
 )
 
 @Entity(tableName = "role")
@@ -283,3 +285,30 @@ data class ElderEntity(
     val apprenticeName: String?,
     val ledAs: String?,
 )
+
+/** Phase 6B: one discovered frontier node. Its definition comes from its id; this row is its progress. */
+@Entity(
+    tableName = "frontier_tech_node",
+    indices = [Index(value = ["pairId", "mechanism", "depth"], unique = true), Index("status"), Index("unlockedAtWorldMs")],
+)
+data class FrontierNodeEntity(
+    @PrimaryKey val id: String,
+    val pairId: String,
+    val disciplineA: String,
+    val disciplineB: String,
+    val mechanism: String,
+    val depth: Int,
+    val name: String,
+    val effect: String,
+    val status: String,
+    val discoveredAtWorldMs: Long,
+    val unlockedAtWorldMs: Long?,
+    val abstract: String?,
+    val paper: String?,
+    val paperSource: String?,
+)
+
+data class PairCount(val pairId: String, val n: Int)
+data class LineDepth(val pairId: String, val mechanism: String, val depth: Int)
+data class EffectCount(val effect: String, val n: Int)
+

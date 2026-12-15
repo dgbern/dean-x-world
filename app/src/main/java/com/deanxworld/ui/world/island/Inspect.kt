@@ -61,6 +61,11 @@ object Inspect {
         Kind.HARBOR -> "LOGISTICS"
         Kind.MUSEUM -> "ARCHIVES"
         Kind.SEAT -> "CIVIC_PLANNING"
+        Kind.DAM -> "HYDROELECTRIC_DAM"
+        Kind.NUCLEAR_PLANT -> "NUCLEAR_POWER"
+        Kind.WATER_PLANT -> if (town.inputs.has("WATER_RECYCLING")) "WATER_RECYCLING" else "WATER_TREATMENT"
+        Kind.HOSPITAL -> "TEACHING_HOSPITALS"
+        Kind.COOLING_UNIT -> "DATA_CENTERS"
         Kind.TREE, Kind.LANDMARK, Kind.SITE -> null
     }
 
@@ -75,6 +80,8 @@ object Inspect {
         Kind.MUSEUM -> Beat.CULTURE
         Kind.SEAT -> Beat.CIVIC
         Kind.HARBOR -> Beat.NATURE
+        Kind.DAM, Kind.NUCLEAR_PLANT, Kind.WATER_PLANT, Kind.COOLING_UNIT -> Beat.TECH
+        Kind.HOSPITAL -> Beat.STUDY
         else -> null
     }
 

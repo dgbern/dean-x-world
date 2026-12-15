@@ -42,7 +42,7 @@ internal class SynthesisPlanner(private val config: EngineConfig) {
     /** A need for every active project's specialist that nobody holds yet. */
     private fun raiseSpecialistNeeds(s: SimState) {
         for (p in s.activeResearch()) {
-            val sid = p.base.techId?.let { TechCatalog.byId[it]?.specialistRoleId } ?: continue
+            val sid = p.base.techId?.let { com.deanxworld.domain.catalog.Techs.node(it)?.specialistRoleId } ?: continue
             if (!s.roleHasCitizens(sid)) raise(s, sid, NeedReason.SPECIALIST_ABSENT, p.id)
         }
     }

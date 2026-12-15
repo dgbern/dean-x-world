@@ -171,3 +171,23 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         )
     }
 }
+
+/**
+ * Phase 6B (v7 -> v8), additive only: the Creator's frontier focus and the frontier node table.
+ * Nothing is spawned: no facility, frontier node or role appears until the engine's checks are met.
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `frontierFocusTags` TEXT NOT NULL DEFAULT ''")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `frontier_tech_node` (`id` TEXT NOT NULL, `pairId` TEXT NOT NULL, `disciplineA` TEXT NOT NULL, " +
+                "`disciplineB` TEXT NOT NULL, `mechanism` TEXT NOT NULL, `depth` INTEGER NOT NULL, `name` TEXT NOT NULL, `effect` TEXT NOT NULL, " +
+                "`status` TEXT NOT NULL, `discoveredAtWorldMs` INTEGER NOT NULL, `unlockedAtWorldMs` INTEGER, `abstract` TEXT, " +
+                "`paper` TEXT, `paperSource` TEXT, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_frontier_tech_node_pairId_mechanism_depth` ON `frontier_tech_node` (`pairId`, `mechanism`, `depth`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_frontier_tech_node_status` ON `frontier_tech_node` (`status`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_frontier_tech_node_unlockedAtWorldMs` ON `frontier_tech_node` (`unlockedAtWorldMs`)")
+    }
+}
+

@@ -17,7 +17,9 @@ internal class TrialResolver(private val config: EngineConfig) {
 
     /** Returns true when the prototype succeeded and the project should complete. */
     fun roll(s: SimState, p: MProject): Boolean {
-        val node = TechCatalog.byId.getValue(p.base.techId!!)
+        val node = com.deanxworld.domain.catalog.Techs.node(p.base.techId!!)!!
+        val lessonKey = (node as? com.deanxworld.domain.model.TechNode.Frontier)?.lessonKey ?: node.id
+        val ai = s.established(com.deanxworld.domain.model.CivicKey.ISLAND_AI)
         val team = s.team(p)
         val raw = math.breakdown(node, team, s.currentEra, p.retryBonusBp, s::roleHasCitizens)
         // Phase 6A: Institutional Memory and policy, within a failure floor for genuinely novel prototypes.
@@ -25,10 +27,12 @@ internal class TrialResolver(private val config: EngineConfig) {
             s.lessons.values, node, raw, s.currentEra, config.skillGapLevel,
             s.established(com.deanxworld.domain.model.CivicKey.GRAND_LIBRARY), s.hasPolicy(CivicPlanner.OPEN_STACKS), s.hasPolicy(CivicPlanner.RESEARCH_GRANTS),
         )
-        val novel = p.attempt == 1 && s.lessons.keys.none { it.first == node.id }
-        val b = if (memoryBp == 0) raw else {
+        // Phase 6B: the island's own AI trims waste, but a novel prototype still keeps its failure floor.
+        val bonusBp = memoryBp + if (ai) Institutions.AI_TRIAL_BONUS_BP else 0
+        val novel = p.attempt == 1 && s.lessons.keys.none { it.first == lessonKey }
+        val b = if (bonusBp == 0) raw else {
             val cap = if (novel) minOf(config.trialMaxBp, CivicPlanner.NOVEL_MAX_BP) else config.trialMaxBp
-            raw.copy(memoryBp = memoryBp, chanceBp = maxOf(raw.chanceBp, (raw.chanceBp + memoryBp).coerceAtMost(cap)))
+            raw.copy(memoryBp = bonusBp, chanceBp = maxOf(raw.chanceBp, (raw.chanceBp + bonusBp).coerceAtMost(cap)))
         }
         // Always draw, even when overridden, so the random sequence after this roll is unchanged.
         val roll = s.rng.nextInt(10_000)
@@ -64,10 +68,10 @@ internal class TrialResolver(private val config: EngineConfig) {
         }
         s.trials.add(trial(s, p, b.chanceBp, roll, false, d.cause, d.missingRoleId))
         // Phase 6A: the failure and its root cause go into Institutional Memory.
-        val k = node.id to d.cause
+        val k = lessonKey to d.cause
         val old = s.lessons[k]
         s.lessons[k] = old?.copy(failures = old.failures + 1, lastWorldMs = s.worldTimeMs)
-            ?: com.deanxworld.domain.model.Lesson(node.id, d.cause, 1, s.worldTimeMs, s.worldTimeMs)
+            ?: com.deanxworld.domain.model.Lesson(lessonKey, d.cause, 1, s.worldTimeMs, s.worldTimeMs)
         s.log(
             SimEventType.PROTOTYPE_FAILED, node.id,
             "${node.name} prototype ${p.attempt} ${failurePhrase(node.id)} (${pct(b.chanceBp)} odds). " +
@@ -78,7 +82,8 @@ internal class TrialResolver(private val config: EngineConfig) {
         p.attempt++
         p.retryBonusBp += StyleRules.retryBonusBp(b.mix)
         p.lastRootCause = d.cause
-        p.workDone = p.base.workRequired - p.base.workRequired * config.reworkPct / 100
+        val rework = if (ai) minOf(config.reworkPct, Institutions.AI_REWORK_PCT) else config.reworkPct
+        p.workDone = p.base.workRequired - p.base.workRequired * rework / 100
         for (cid in p.assignees.keys) s.citizen(cid).research.remove(p.id)
         p.assignees.clear()
         return false
@@ -120,6 +125,14 @@ internal class TrialResolver(private val config: EngineConfig) {
         "STEAM_POWER" -> "ruptured during pressure test"
         "CHEMISTRY" -> "gave an unstable reaction"
         "CIVIL_ENGINEERING" -> "sagged under its test load"
-        else -> "failed"
+        // Phase 6B
+        "SURGERY" -> "lost a patient to infection"
+        "VACCINES" -> "gave no lasting immunity"
+        "WATER_TREATMENT" -> "let turbidity through its filters"
+        "HYDROELECTRIC_DAM" -> "seeped at the spillway gates"
+        "NUCLEAR_POWER" -> "scrammed when its coolant pumps tripped"
+        "WATER_RECYCLING" -> "fouled its membranes"
+        "DATA_CENTERS" -> "overheated as its cooling loops stalled"
+        else -> com.deanxworld.domain.catalog.FrontierCatalog.node(techId)?.let { "stalled at ${it.name.substringAfter(": ").lowercase()} scale" } ?: "failed"
     }
 }

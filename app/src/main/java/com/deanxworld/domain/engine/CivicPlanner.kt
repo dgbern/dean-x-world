@@ -56,15 +56,23 @@ internal class CivicPlanner(private val config: EngineConfig) {
         CivicKey.GRAND_LIBRARY -> "The $name opens: the people's failures and breakthroughs are now kept as Institutional Memory"
         CivicKey.CAPITOL -> "The ${s.government?.form?.seat ?: "Seat of Government"} stands in the new Capitol District"
         CivicKey.HERITAGE_ZONE -> "Civic Planners protect the oldest hut, windmill and monument as a Heritage Zone and National Museum"
+        CivicKey.WATER_PLANT -> "The $name opens: clean water for every home, and cooling water for industry"
+        CivicKey.HYDRO_DAM -> "The $name spans the river and its turbines join the grid (+60 MW)"
+        CivicKey.NUCLEAR_PLANT -> "The $name reaches full power (+250 MW)"
+        CivicKey.DATA_CENTER -> "The old Computing Hub becomes the island's Data Center"
+        CivicKey.TEACHING_HOSPITAL -> "The $name admits its first patients and its first students"
+        CivicKey.ISLAND_AI -> "Engineers finish training the island's own AI: prototypes waste less and disciplines share what they learn"
+        CivicKey.CLOUD_ARCHIVE -> "The Grand Library is digitized into the Cloud Archive: every workshop can read it without walking there"
         else -> "$name founded: a new town takes shape on the island"
     }
 
     /** Level-triggered: whichever works the world is ready for are proposed, two at a time. */
     private fun propose(s: SimState) {
-        val active = s.works.values.count { it.status == CivicStatus.BUILDING }
+        // Phase 6B facilities have their own stream (UtilityPlanner).
+        val active = s.works.values.count { it.status == CivicStatus.BUILDING && !it.key.isFacility }
         if (active >= MAX_ACTIVE_WORKS) return
         // One new proposal per review at most, so towns rise one after another.
-        CivicKey.entries.firstOrNull { it !in s.works && ready(s, it) }?.let { queue(s, it) }
+        CivicKey.entries.firstOrNull { !it.isFacility && it !in s.works && ready(s, it) }?.let { queue(s, it) }
     }
 
     fun ready(s: SimState, key: CivicKey): Boolean {
@@ -78,6 +86,7 @@ internal class CivicPlanner(private val config: EngineConfig) {
             CivicKey.RESIDENTIAL_PARKS -> pop >= 250 && s.unlocked("CIVIC_PLANNING")
             CivicKey.CAPITOL -> s.government != null
             CivicKey.HERITAGE_ZONE -> s.currentEra >= 4 && s.roleCount(SynthesisCatalog.CIVIC_PLANNER) >= 3 && districts(s) >= 2
+            else -> false
         }
     }
 
@@ -312,7 +321,8 @@ internal class CivicPlanner(private val config: EngineConfig) {
         fun retirementAge(id: Long, longevityBonus: Int): Int =
             RETIRE_BASE_YEARS + (((id * -7046029254386353131L) ushr 33) % RETIRE_SPREAD_YEARS).toInt() + longevityBonus
 
-        fun libraryAccess(grandLibrary: Boolean, archives: Boolean): LibraryAccess = when {
+        fun libraryAccess(grandLibrary: Boolean, archives: Boolean, cloud: Boolean = false): LibraryAccess = when {
+            cloud -> LibraryAccess.DIGITAL_CLOUD
             grandLibrary -> LibraryAccess.GRAND_LIBRARY
             archives -> LibraryAccess.ARCHIVE
             else -> LibraryAccess.ORAL_TRADITION
@@ -337,7 +347,8 @@ internal class CivicPlanner(private val config: EngineConfig) {
                 var memory = 0
                 for (r in risks) {
                     val all = lessons.filter { it.cause == r }.sumOf { it.failures }.coerceAtMost(5)
-                    val same = lessons.firstOrNull { it.cause == r && it.techId == node.id }?.failures?.coerceAtMost(3) ?: 0
+                    val key = (node as? TechNode.Frontier)?.lessonKey ?: node.id
+                    val same = lessons.firstOrNull { it.cause == r && it.techId == key }?.failures?.coerceAtMost(3) ?: 0
                     val per = when (r) { RootCause.DESIGN_OVERREACH -> 200; RootCause.SKILL_GAP, RootCause.TECH_IMMATURITY -> 150; else -> 60 }
                     memory += per * (all + same)
                 }
@@ -353,7 +364,7 @@ internal class CivicPlanner(private val config: EngineConfig) {
     }
 }
 
-/** Phase 6B hook: extra healthy years from Longevity research (none yet). */
+/** Phase 6B: extra healthy years from medicine, bounded and forward-only (DESIGN.md §11.C). */
 internal object Longevity {
-    fun bonusYears(s: SimState): Int = 0
+    fun bonusYears(s: SimState): Int = Medicine.longevityYears(s)
 }

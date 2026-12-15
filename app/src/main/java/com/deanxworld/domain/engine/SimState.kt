@@ -58,7 +58,7 @@ internal class MProject(val base: Project) {
 internal class MTech(var status: TechStatus, var unlockedAt: Long?)
 
 /** Mutable, in-memory working copy of a [WorldSnapshot]. Never touches Room. */
-internal class SimState(snapshot: WorldSnapshot) {
+internal class SimState(snapshot: WorldSnapshot) : WorldView {
     private val baseWorld = snapshot.world
     var worldTimeMs = baseWorld.worldTimeMs
     val rng = DeterministicRandom(baseWorld.rngState)
@@ -118,9 +118,40 @@ internal class SimState(snapshot: WorldSnapshot) {
     val retired = ArrayList<com.deanxworld.domain.model.Elder>()
     var citizenIdHigh: Long = maxOf(baseWorld.citizenIdHigh, snapshot.citizens.maxOfOrNull { it.id } ?: 0L)
 
-    fun established(key: com.deanxworld.domain.model.CivicKey) = works[key]?.status == com.deanxworld.domain.model.CivicStatus.ESTABLISHED
-    fun hasPolicy(key: String) = policies.any { it.key == key }
-    fun unlocked(techId: String) = tech[techId]?.status == TechStatus.UNLOCKED
+    override fun established(key: com.deanxworld.domain.model.CivicKey) = works[key]?.status == com.deanxworld.domain.model.CivicStatus.ESTABLISHED
+    override fun hasPolicy(key: String) = policies.any { it.key == key }
+    override fun unlocked(techId: String) = tech[techId]?.status == TechStatus.UNLOCKED
+    override val population: Int get() = citizens.size
+    override fun effectPoints(effect: com.deanxworld.domain.model.FrontierEffect) = effectPointsMap[effect] ?: 0
+
+    // ---- Phase 6B: the frontier (bounded) and the modifiers the grid and institutions set ----
+    val focusTags: Set<String> = snapshot.world.frontierFocusTags
+    /** Open (AVAILABLE or RESEARCHING) frontier nodes, also present in [tech] while open. */
+    val frontierOpen = LinkedHashMap<String, com.deanxworld.domain.model.FrontierRecord>().also { m -> snapshot.frontier.open.forEach { m[it.id] = it } }
+    /** Frontier rows created or changed during this advance, for the repository. */
+    val frontierTouched = LinkedHashMap<String, com.deanxworld.domain.model.FrontierRecord>()
+    val frontierRecent = snapshot.frontier.recent.toMutableList()
+    val frontierDepths = HashMap(snapshot.frontier.depths)
+    val frontierPairCounts = HashMap(snapshot.frontier.pairCounts)
+    val effectPointsMap = java.util.EnumMap<com.deanxworld.domain.model.FrontierEffect, Int>(com.deanxworld.domain.model.FrontierEffect::class.java)
+        .also { it.putAll(snapshot.frontier.effectPoints) }
+    /** Research speed from institutions (10_000 = 1.0×) and the grid's throttle (5_000..10_000). */
+    var speedBp = 10_000
+    var throttleBp = 10_000
+    var gridStrained = false
+
+    /** Constant between events: recomputed once per engine step, so split advances stay identical. */
+    fun refreshModifiers() {
+        speedBp = Institutions.speedBp(this)
+        val g = Grid.status(this)
+        throttleBp = g.throttleBp
+        gridStrained = g.strained
+    }
+
+    fun putFrontier(r: com.deanxworld.domain.model.FrontierRecord) {
+        frontierTouched[r.id] = r
+        if (r.status == com.deanxworld.domain.model.FrontierStatus.UNLOCKED) frontierOpen.remove(r.id) else frontierOpen[r.id] = r
+    }
 
     init {
         val projectById = projects.associateBy { it.id }
@@ -132,12 +163,17 @@ internal class SimState(snapshot: WorldSnapshot) {
             if (p.base.kind == ProjectKind.ARCHIVE) c.onArchive = true else c.research.add(p.id)
         }
         TechRules.refreshAvailability(tech)
+        // Phase 6B: open frontier nodes take part in research like any other node while they are open.
+        for (r in frontierOpen.values) {
+            tech[r.id] = MTech(if (r.status == com.deanxworld.domain.model.FrontierStatus.RESEARCHING) TechStatus.RESEARCHING else TechStatus.AVAILABLE, null)
+        }
+        refreshModifiers()
     }
 
     fun citizen(id: Long) = citizenById.getValue(id)
 
     fun roleHasCitizens(roleId: String) = (roleCounts[roleId] ?: 0) > 0
-    fun roleCount(roleId: String) = roleCounts[roleId] ?: 0
+    override fun roleCount(roleId: String) = roleCounts[roleId] ?: 0
 
     fun addCitizen(c: MCitizen) {
         citizens.add(c)
@@ -192,14 +228,25 @@ internal class SimState(snapshot: WorldSnapshot) {
         ),
         roles = roles.toList(),
         citizens = citizens.map { it.toModel() },
-        techStates = tech.map { (id, t) -> TechState(id, t.status, t.unlockedAt) },
+        techStates = tech.filterKeys { TechCatalog.byId.containsKey(it) }.map { (id, t) -> TechState(id, t.status, t.unlockedAt) },
         projects = projects.map { it.toModel() },
         assignments = projects.flatMap { p -> p.assignees.map { (cid, at) -> Assignment(cid, p.id, at) } }
             .sortedWith(compareBy({ it.projectId }, { it.citizenId })),
         needs = needsInOrder(),
         focusTechIds = focusTechIds,
         civic = com.deanxworld.domain.model.CivicState(government, works.values.toList(), policies.toList(), lessons.values.toList()),
+        frontier = com.deanxworld.domain.model.FrontierState(
+            // Open nodes plus every row touched this advance, so the repository can persist them.
+            open = frontierOpen.values.toList(),
+            changed = frontierTouched.values.toList(),
+            recent = frontierRecent.sortedByDescending { it.unlockedAtWorldMs ?: 0 }.take(RECENT_FRONTIER),
+            depths = HashMap(frontierDepths), pairCounts = HashMap(frontierPairCounts), effectPoints = HashMap(effectPointsMap),
+        ),
     )
+
+    companion object {
+        const val RECENT_FRONTIER = 5
+    }
 }
 
 internal val NEED_ORDER: Comparator<RoleNeed> = compareBy({ it.requestedAtWorldMs }, { it.roleId })

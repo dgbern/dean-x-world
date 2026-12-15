@@ -23,6 +23,14 @@ interface WorldRepository {
     suspend fun elderCount(): Int = 0
     suspend fun elder(id: Long): com.deanxworld.domain.model.Elder? = null
 
+    /** Phase 6B: breakthroughs in one frontier discipline, newest first, [limit] at a time. */
+    suspend fun frontierPage(discipline: com.deanxworld.domain.model.FrontierDiscipline, limit: Int, offset: Int): List<com.deanxworld.domain.model.FrontierRecord> = emptyList()
+    suspend fun frontierNode(id: String): com.deanxworld.domain.model.FrontierRecord? = null
+    /** Phase 6B: caches a full paper forever, so it is never generated twice. */
+    suspend fun saveFrontierPaper(id: String, paper: String, source: String) {}
+    /** Phase 6B: the Creator's frontier focus (FrontierDiscipline names); empty clears it. */
+    suspend fun setFrontierFocus(tags: Set<String>) {}
+
     /** Deletes everything, then saves [snapshot]. */
     suspend fun replaceWorld(snapshot: WorldSnapshot, newEvents: List<SimEvent>)
 

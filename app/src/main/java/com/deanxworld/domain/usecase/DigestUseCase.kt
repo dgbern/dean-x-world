@@ -27,7 +27,7 @@ class DigestUseCase(private val session: WorldSession) {
             erasEntered = events.filter { it.type == SimEventType.ERA_ADVANCED }
                 .mapNotNull { it.refId?.toIntOrNull() }.map { TechCatalog.eraName(it) },
             techsUnlocked = events.filter { it.type == SimEventType.TECH_UNLOCKED }
-                .mapNotNull { e -> e.refId?.let { TechCatalog.byId[it]?.name } },
+                .mapNotNull { e -> e.refId?.let { TechCatalog.byId[it]?.name } },  // frontier breakthroughs are summarized under civic
             seeded = messages(SimEventType.SPECIALIST_SEEDED),
             upskilled = messages(SimEventType.CITIZEN_UPSKILLED),
             prototypeSuccesses = messages(SimEventType.PROTOTYPE_SUCCEEDED),
@@ -40,8 +40,12 @@ class DigestUseCase(private val session: WorldSession) {
                 it.type in setOf(
                     SimEventType.CIVIC_PROPOSED, SimEventType.CIVIC_ESTABLISHED, SimEventType.GOVERNMENT_FORMED,
                     SimEventType.GOVERNMENT_REFORMED, SimEventType.LEADER_CHOSEN,
+                    SimEventType.GRID_STRAINED, SimEventType.CITIZEN_RETRAINED,
                 )
-            }.map { it.message },
+            }.map { it.message } + events.filter { it.type == SimEventType.FRONTIER_BREAKTHROUGH }.let { f ->
+                if (f.isEmpty()) emptyList()
+                else listOf("${f.size} frontier breakthrough${if (f.size == 1) "" else "s"}, latest: ${f.last().message.removePrefix("Frontier breakthrough: ")}")
+            },
             policies = messages(SimEventType.POLICY_PASSED),
             retirements = messages(SimEventType.CITIZEN_RETIRED),
             government = s.civic.government?.let { g -> "${g.form.label} under ${com.deanxworld.domain.engine.Governance.leaderLine(g)}" },

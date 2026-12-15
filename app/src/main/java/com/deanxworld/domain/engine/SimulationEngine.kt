@@ -32,6 +32,8 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
     private val resolver = ProgressResolver(config)
     private val synthesis = SynthesisPlanner(config)
     private val civic = CivicPlanner(config)
+    private val utilities = UtilityPlanner(config)
+    private val frontier = FrontierPlanner()
 
     fun advance(snapshot: WorldSnapshot, targetWorldMs: Long, trialOverride: TrialOverride? = null): AdvanceResult {
         val s = SimState(snapshot)
@@ -46,6 +48,7 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
         while (true) {
             planner.plan(s)
             allocator.allocate(s)
+            s.refreshModifiers()
             if (day >= endDay) break
 
             var next = minOf(endDay, (day / review + 1) * review)
@@ -59,6 +62,8 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
                 resolver.applyLevelUps(s)
                 synthesis.review(s)
                 civic.review(s)
+                utilities.review(s)
+                frontier.review(s)
             }
             steps++
         }
