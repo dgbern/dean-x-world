@@ -1,0 +1,64 @@
+package com.deanxworld.data.db.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Upsert
+import com.deanxworld.data.db.entity.AssignmentEntity
+import com.deanxworld.data.db.entity.CitizenEntity
+import com.deanxworld.data.db.entity.ProjectEntity
+import com.deanxworld.data.db.entity.RoleEntity
+import com.deanxworld.data.db.entity.SimEventEntity
+import com.deanxworld.data.db.entity.TechStateEntity
+import com.deanxworld.data.db.entity.WorldStateEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface WorldStateDao {
+    @Query("SELECT * FROM world_state WHERE id = 1") suspend fun get(): WorldStateEntity?
+    @Upsert suspend fun upsert(entity: WorldStateEntity)
+    @Query("DELETE FROM world_state") suspend fun deleteAll()
+}
+
+@Dao
+interface RoleDao {
+    @Query("SELECT * FROM role ORDER BY tier, id") suspend fun getAll(): List<RoleEntity>
+    @Upsert suspend fun upsertAll(items: List<RoleEntity>)
+    @Query("DELETE FROM role") suspend fun deleteAll()
+}
+
+@Dao
+interface CitizenDao {
+    @Query("SELECT * FROM citizen ORDER BY id") suspend fun getAll(): List<CitizenEntity>
+    @Upsert suspend fun upsertAll(items: List<CitizenEntity>)
+    @Query("DELETE FROM citizen") suspend fun deleteAll()
+}
+
+@Dao
+interface TechDao {
+    @Query("SELECT * FROM tech_state") suspend fun getAll(): List<TechStateEntity>
+    @Upsert suspend fun upsertAll(items: List<TechStateEntity>)
+    @Query("DELETE FROM tech_state") suspend fun deleteAll()
+}
+
+@Dao
+interface ProjectDao {
+    @Query("SELECT * FROM project ORDER BY id") suspend fun getAll(): List<ProjectEntity>
+    @Upsert suspend fun upsertAll(items: List<ProjectEntity>)
+    @Query("DELETE FROM project") suspend fun deleteAll()
+}
+
+@Dao
+interface AssignmentDao {
+    @Query("SELECT * FROM assignment ORDER BY projectId, citizenId") suspend fun getAll(): List<AssignmentEntity>
+    @Insert suspend fun insertAll(items: List<AssignmentEntity>)
+    @Query("DELETE FROM assignment") suspend fun deleteAll()
+}
+
+@Dao
+interface SimEventDao {
+    @Insert suspend fun insertAll(items: List<SimEventEntity>)
+    @Query("SELECT * FROM sim_event ORDER BY id DESC LIMIT :limit") fun observeRecent(limit: Int): Flow<List<SimEventEntity>>
+    @Query("SELECT * FROM sim_event WHERE worldTimeMs > :sinceWorldMs ORDER BY id") suspend fun since(sinceWorldMs: Long): List<SimEventEntity>
+    @Query("DELETE FROM sim_event") suspend fun deleteAll()
+}
