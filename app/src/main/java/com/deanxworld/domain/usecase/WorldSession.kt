@@ -75,7 +75,7 @@ class WorldSession(
         for (c in active) {
             val done = when (c.intent) {
                 CommandIntent.RESEARCH -> c.targetTechId in unlocked
-                CommandIntent.BUILD, CommandIntent.CREATE, CommandIntent.REVISE, CommandIntent.BEAUTIFY, CommandIntent.REMODEL ->
+                CommandIntent.BUILD, CommandIntent.CREATE, CommandIntent.REVISE, CommandIntent.BEAUTIFY, CommandIntent.REMODEL, CommandIntent.COMMISSION ->
                     projects[c.projectId]?.status == ProjectStatus.COMPLETED
                 CommandIntent.UNKNOWN -> false
             }

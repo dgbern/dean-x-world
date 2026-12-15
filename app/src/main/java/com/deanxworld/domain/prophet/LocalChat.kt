@@ -137,7 +137,21 @@ object LocalChat {
         // 4. How is the world doing.
         if (STATUS.containsMatchIn(t)) return ChatReply(status(lang, w), ChatAction.Converse, source = SOURCE)
 
-        // 5. Beautify, build, research, create: the decree parser, then Tagalog phrasing.
+        // 5. Real-world work (Phase 5.3): a commission for the people, or a direct answer now.
+        commissionIn(t)?.let { (d, topic) ->
+            return ChatReply(say(lang,
+                "A worthy task, Creator. The scholars will research $topic and deliver a full $d to the Archive.",
+                "Isang marangal na gawain, Lumikha. Sasaliksikin ng mga iskolar ang $topic at maghahatid ng buong $d sa Archive.",
+                "Noted, Creator! Ire-research ng scholars ang $topic, at may buong $d sa Archive pag tapos na.").reply,
+                ChatAction.Commission(d, topic), source = SOURCE)
+        }
+        knowledgeTopic(t)?.let { topic ->
+            return ChatReply(say(lang, "Here is what I can offer on $topic, Creator.",
+                "Narito ang maibibigay ko tungkol sa $topic, Lumikha.",
+                "Heto ang masasabi ko about $topic, Creator.").reply, ChatAction.Answer(topic), source = SOURCE)
+        }
+
+        // 6. Beautify, build, research, create: the decree parser, then Tagalog phrasing.
         val tagalog = tagalogDecree(t)
         val decree = tagalog ?: LocalProphetRepository().parse(text)
         when (decree) {
@@ -158,10 +172,11 @@ object LocalChat {
                 "Sige, Creator! Gagawa kami ng ${decree.form} about ${decree.topic}.").reply,
                 ChatAction.Create(decree.form, decree.topic), source = SOURCE)
             is Decree.Remodel -> return remodel(lang, w.buildings.first { it.key == decree.targetKey }, decree.motif, w)
+            is Decree.Commission -> return ChatReply(decree.reply, ChatAction.Commission(decree.deliverable, decree.topic), source = SOURCE)
             is Decree.Unknown -> {}
         }
 
-        // 6. Small talk, thanks, and a warm question instead of a refusal.
+        // 7. Small talk, thanks, and a warm question instead of a refusal.
         if (Regex("\\b(thanks|thank you|salamat|ty|nice|great|ganda|galing|astig)\\b").containsMatchIn(t)) {
             return say(lang, "It is my joy to serve, Creator. The people feel your care.",
                 "Kagalakan kong maglingkod, Lumikha. Ramdam ng mga tao ang iyong malasakit.",
@@ -175,6 +190,67 @@ object LocalChat {
             "I am listening, Creator, but I am not sure what you wish. Shall I remodel a building (\"make the sanctuary a palace\"), beautify the island, study a field, raise something new, or simply tell you how the people are?",
             "Nakikinig ako, Lumikha, ngunit hindi ko pa tiyak ang iyong nais. Gusto mo bang baguhin ang isang gusali (\"gawin mong palasyo ang sanctuary\"), pagandahin ang isla, mag-aral ng bagong kaalaman, magtayo ng bago, o kumustahin ang mga tao?",
             "Nakikinig ako, Creator, pero di ko pa sure kung ano ang gusto mo. Remodel ba ng building (\"gawin mong palasyo yung sanctuary\"), beautify ang isla, research, build, o status update lang?")
+    }
+
+    private val DELIVERABLE_WORDS = linkedMapOf(
+        "report" to "report", "ulat" to "report", "guide" to "guide", "gabay" to "guide", "manual" to "guide",
+        "outline" to "outline", "balangkas" to "outline", "plan" to "plan", "plano" to "plan", "checklist" to "checklist",
+        "summary" to "summary", "buod" to "summary", "tutorial" to "tutorial", "code" to "code", "script" to "code",
+    )
+    private val PEOPLE_DO = Regex("\\b(commission|have the people|let the people|ask the people|have the scholars|the people should|magpagawa|ipagawa|pagawin|ipa-?research|ipasaliksik|saliksikin)\\b")
+    private val MAKE = Regex("\\b(write|prepare|draft|make|create|produce|compile|gumawa|sumulat|gawan|gawa)\\b")
+    private val TOPIC = Regex("\\b(?:about|on|regarding|for|tungkol sa|ukol sa|research|saliksikin|ipa-?research)\\s+(?:the |ang |mga )?(.+)$")
+    private val ISLAND = Regex("\\b(people|citizens?|town|island|bayan|isla|mamamayan|tao|sanctuary|world|mundo|era|population|prophet|propeta)\\b")
+    private val ASK = Regex("^(?:please |pls |prophet,? |propeta,? )?(what is|what are|what's|how do i|how do you|how do|how does|how to|how can i|how can|how should|why do|why does|why is|explain|tell me about|give me|summarize|compare|list the|ano ang|ano yung|ano ba ang|paano|bakit|ipaliwanag|ikumpara)\\s+(.+)")
+
+    /** "have the people research X", "write a report on X", "magpagawa ng gabay tungkol sa X": (deliverable, topic). */
+    fun commissionIn(t: String): Pair<String, String>? {
+        val words = tokens(t)
+        val d = words.firstNotNullOfOrNull { DELIVERABLE_WORDS[it] }
+        val people = PEOPLE_DO.containsMatchIn(t)
+        val researchOther = words.firstOrNull() == "research" && LocalProphetRepository.techIn(t) == null
+        if (!(people || researchOther || (d != null && MAKE.containsMatchIn(t)))) return null
+        val topic = TOPIC.find(t)?.groupValues?.get(1)
+            ?: d?.let { w -> t.substringAfter(DELIVERABLE_WORDS.entries.first { it.value == w && it.key in words }.key, "").trim() }
+        val clean = topic?.trim()?.trimEnd('.', '!', '?')?.removePrefix("a ")?.removePrefix("an ")?.trim()
+        if (clean.isNullOrEmpty()) return null
+        val kind = d ?: if (Regex("\\b(program|app|software)\\b").containsMatchIn(t)) "code" else "report"
+        return kind to clean.take(120)
+    }
+
+    /** A direct real-world question ("how do I...", "paano...") that is not about the island: its topic. */
+    fun knowledgeTopic(t: String): String? {
+        val m = ASK.find(t.trim().lowercase()) ?: return null
+        if (ISLAND.containsMatchIn(t)) return null
+        return m.groupValues[2].trim().trimEnd('?', '.', '!').takeIf { it.length >= 3 }?.take(120)
+    }
+
+    /** Offline: honest about not having researched, but still a usable, clean framework. */
+    fun research(r: ResearchRequest): ResearchAnswer {
+        val topic = r.topic.trim().replaceFirstChar { it.uppercase() }
+        return ResearchAnswer(topic, offlineFramework(topic, "answer"), SOURCE)
+    }
+
+    fun offlineFramework(topic: String, deliverable: String): String = buildString {
+        appendLine("# ${topic.replaceFirstChar { it.uppercase() }}")
+        appendLine()
+        appendLine("> Offline draft: there was no connection to the research model, so this is a framework to fill in, not researched facts. Ask again when you are online for the full ${if (deliverable == "answer") "answer" else deliverable}.")
+        appendLine()
+        appendLine("## Key questions")
+        appendLine("1. What is $topic, in one or two sentences?")
+        appendLine("2. What are its main parts, options or steps?")
+        appendLine("3. What does it need: cost, time, tools, skills?")
+        appendLine("4. What are the risks, limits and common mistakes?")
+        appendLine()
+        appendLine("## Where to check")
+        appendLine("- Official guides, standards or regulations that apply where you are")
+        appendLine("- Manufacturer or provider documentation")
+        appendLine("- Recent, reputable reviews or case studies")
+        appendLine()
+        appendLine("## Next steps")
+        appendLine("- [ ] Answer the key questions above")
+        appendLine("- [ ] Note the sources and dates")
+        append("- [ ] Decide what to do next")
     }
 
     private val STATUS = Regex(

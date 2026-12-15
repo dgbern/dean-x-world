@@ -105,3 +105,15 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_building_remodel_targetKey` ON `building_remodel` (`targetKey`)")
     }
 }
+
+/**
+ * Phase 5.3. Works and chat replies keep the Prophet's in-character intro apart from the clean
+ * deliverable. Only new nullable columns; every existing row is kept as it was.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `artifact` ADD COLUMN `intro` TEXT DEFAULT NULL")
+        db.execSQL("ALTER TABLE `prophet_message` ADD COLUMN `title` TEXT DEFAULT NULL")
+        db.execSQL("ALTER TABLE `prophet_message` ADD COLUMN `body` TEXT DEFAULT NULL")
+    }
+}

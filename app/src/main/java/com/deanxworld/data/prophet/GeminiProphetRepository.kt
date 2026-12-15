@@ -8,6 +8,8 @@ import com.deanxworld.domain.prophet.Decree
 import com.deanxworld.domain.prophet.DigestSummary
 import com.deanxworld.domain.prophet.ProphetContext
 import com.deanxworld.domain.prophet.ProphetRepository
+import com.deanxworld.domain.prophet.ResearchAnswer
+import com.deanxworld.domain.prophet.ResearchRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -40,6 +42,10 @@ class GeminiProphetRepository(private val apiKey: String) : ProphetRepository {
     /** Phase 5.2: a chat turn. Fast model, minimal thinking, one quick retry, then the offline Prophet. */
     override suspend fun converse(request: ChatRequest): ChatReply =
         GeminiChat.parse(call(GeminiChat.body(request), CHAT_TIMEOUT_MS, listOf(LITE, FLASH), busyRetries = 1), request)
+
+    /** Phase 5.3: a direct research answer. Fast model first; a longer cap, since it writes a full deliverable. */
+    override suspend fun research(request: ResearchRequest): ResearchAnswer =
+        GeminiResearch.parse(call(GeminiResearch.body(request), RESEARCH_TIMEOUT_MS, listOf(LITE, FLASH), busyRetries = 2), request)
 
     /**
      * Tries each model in turn. A model whose daily quota is spent is skipped until its quota
@@ -128,6 +134,7 @@ class GeminiProphetRepository(private val apiKey: String) : ProphetRepository {
         const val INTERPRET_TIMEOUT_MS = 12_000L
         /** A chat reply should arrive in a few seconds; past this the offline Prophet answers. */
         const val CHAT_TIMEOUT_MS = 12_000L
+        const val RESEARCH_TIMEOUT_MS = 60_000L
         /** Digest speech and taste rules arrive in the background; nobody waits on them. */
         const val BACKGROUND_TIMEOUT_MS = 60_000L
         /** Finished works can be long; they are written in the background. */

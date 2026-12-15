@@ -194,11 +194,14 @@ enum class CommandIntent {
     BEAUTIFY,
     /** Phase 5.2: rebuild an existing structure in a new motif, one tier grander. */
     REMODEL,
+    /** Phase 5.3: real-world research or a practical deliverable, made by the people as a project. */
+    COMMISSION,
 }
 
 /** Phase 4: where a decree's finished work stands. */
 enum class ArtifactStatus { NONE, PENDING, READY }
-enum class ArtifactFormat { PROSE, VERSE, CODE }
+/** MARKDOWN (Phase 5.3): a real-world deliverable: headings, lists, steps, code blocks. */
+enum class ArtifactFormat { PROSE, VERSE, CODE, MARKDOWN }
 enum class CommandStatus { ACTIVE, COMPLETED, REJECTED }
 
 /** A decree the user gave the Prophet, and what came of it. */
@@ -234,6 +237,8 @@ data class Artifact(
     /** The critique that produced this version (null for v1). */
     val critique: String? = null,
     val createdAtWorldMs: Long,
+    /** Phase 5.3: the Prophet's short in-character presentation, kept apart from the clean [content]. */
+    val intro: String? = null,
 )
 
 /** Phase 4: a concise taste rule the civilization learned from the Creator's feedback. */
@@ -284,4 +289,7 @@ data class ProphetMessage(
     val commandId: Long? = null,
     val createdAtWorldMs: Long,
     val createdAtRealMs: Long,
+    /** Phase 5.3: a direct research answer: its title and clean Markdown body ([text] is the Prophet's intro). */
+    val title: String? = null,
+    val body: String? = null,
 )

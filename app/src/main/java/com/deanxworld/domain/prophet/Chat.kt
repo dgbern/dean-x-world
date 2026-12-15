@@ -52,7 +52,23 @@ sealed interface ChatAction {
     data class Research(val techId: String, val techName: String) : ChatAction { override val type = "RESEARCH" }
     data class Create(val form: String, val topic: String) : ChatAction { override val type = "CREATE" }
     data class Revise(val commandId: Long, val critique: String) : ChatAction { override val type = "REVISE" }
+    /** Phase 5.3: real-world research or a practical deliverable, made by the people as a project. */
+    data class Commission(val deliverable: String, val topic: String) : ChatAction { override val type = "COMMISSION" }
+    /** Phase 5.3: a direct real-world answer, written right away into the chat. */
+    data class Answer(val topic: String) : ChatAction { override val type = "ANSWER" }
 }
+
+/** Phase 5.3: a direct research question asked in chat. */
+data class ResearchRequest(
+    val question: String,
+    val topic: String,
+    /** The last few turns, for follow-up questions. */
+    val history: List<ChatTurn> = emptyList(),
+    val preferences: List<String> = emptyList(),
+)
+
+/** A clean deliverable: [body] is Markdown with no roleplay. */
+data class ResearchAnswer(val title: String, val body: String, val source: String)
 
 data class ChatReply(
     val reply: String,

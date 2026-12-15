@@ -50,8 +50,15 @@ class ChatUseCase(
         var commandId: Long? = null
         var snapshot: WorldSnapshot? = null
         var note = ""
+        var deliverable: com.deanxworld.domain.prophet.ResearchAnswer? = null
         when (val a = answer.action) {
             ChatAction.Converse -> {}
+            is ChatAction.Answer -> {
+                // Phase 5.3: the clean deliverable is written by a second call, kept apart from the in-character reply.
+                deliverable = session.prophet.research(
+                    com.deanxworld.domain.prophet.ResearchRequest(text.trim(), a.topic, history.takeLast(4), world.context.preferences),
+                )
+            }
             is ChatAction.Revise -> {
                 val r = revise(a.commandId, a.critique)
                 commandId = r.command?.id
@@ -68,8 +75,9 @@ class ChatUseCase(
         learn(answer.tasteRules, commandId, worldMs)
 
         val msg = ProphetMessage(
-            role = ChatRole.PROPHET, text = answer.reply + note, source = answer.source, actionType = answer.action.type,
+            role = ChatRole.PROPHET, text = answer.reply + note, source = deliverable?.source ?: answer.source, actionType = answer.action.type,
             commandId = commandId, createdAtWorldMs = snapshot?.world?.worldTimeMs ?: worldMs, createdAtRealMs = session.clock.nowMs(),
+            title = deliverable?.title, body = deliverable?.body,
         )
         val id = chat.insertMessage(msg)
         return Result(msg.copy(id = id), snapshot)
@@ -81,7 +89,8 @@ class ChatUseCase(
         is ChatAction.Build -> Decree.Build(a.structure, reply)
         is ChatAction.Research -> Decree.Research(a.techId, a.techName, reply)
         is ChatAction.Create -> Decree.Create(a.form, a.topic, reply)
-        ChatAction.Converse, is ChatAction.Revise -> error("not a decree")
+        is ChatAction.Commission -> Decree.Commission(a.deliverable, a.topic, reply)
+        ChatAction.Converse, is ChatAction.Revise, is ChatAction.Answer -> error("not a decree")
     }
 
     private suspend fun learn(rules: List<String>, commandId: Long?, worldMs: Long) {

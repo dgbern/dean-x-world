@@ -109,9 +109,19 @@ object GeminiProtocol {
 
     // ---- compose ----
 
+    /** Phase 5.3: the rules for a clean, usable real-world deliverable. */
+    const val DELIVERABLE_RULES = "Write the deliverable itself in clean Markdown: one '# ' title line, then '## ' sections, " +
+        "'- ' bullet lists, '1. ' numbered steps, **bold labels**, and fenced ``` code blocks (with the language) when code helps. " +
+        "No tables, no images, no links you are unsure of. No roleplay, greetings or sign-offs; never mention the Prophet, the Creator, " +
+        "citizens, eras or this game. Be accurate, specific and practical for real life; say plainly when something is uncertain, " +
+        "varies by place, or may have changed since your knowledge. Write in the language of the request (English, Filipino/Tagalog " +
+        "or Taglish) unless it asks for another."
+
     fun composeBody(r: ArtifactRequest): JSONObject {
+        if (r.format == ArtifactFormat.MARKDOWN) return commissionBody(r)
         val team = JSONArray().apply { r.team.forEach { put(JSONObject().put("name", it.name).put("role", it.role).put("level", it.level)) } }
         val what = when (r.format) {
+            ArtifactFormat.MARKDOWN -> "a structured Markdown deliverable"
             ArtifactFormat.CODE -> "working, well-commented source code (Kotlin unless the decree names a language) that does what the decree asks; put the code alone in content, no markdown fences"
             ArtifactFormat.VERSE -> "a real ${r.form} in verse, crafted with care"
             ArtifactFormat.PROSE -> if (r.form == "thesis") "a short scholarly thesis (300–500 words) explaining ${r.subject} as this civilization understands it in its era"
@@ -138,12 +148,36 @@ object GeminiProtocol {
         return body(prompt, json = true, temperature = 0.9)
     }
 
+    /** Phase 5.3: a commissioned real-world deliverable: clean content, and the Prophet's intro kept apart. */
+    fun commissionBody(r: ArtifactRequest): JSONObject {
+        val team = r.team.take(3).joinToString(", ") { "${it.name} (${it.role})" }.ifEmpty { "the people" }
+        val prompt = buildString {
+            appendLine("The Creator commissioned real-world work from the people. Deliver it now.")
+            appendLine("Request, in the Creator's words: ${JSONObject.quote(r.decreeText)}")
+            appendLine("Deliverable: ${r.form} on ${JSONObject.quote(r.subject.substringAfter(" on ", r.subject))}")
+            appendLine("content: $DELIVERABLE_RULES A full ${r.form}: thorough but tight, usually 500-1500 words; code when the request needs code.")
+            appendLine("intro: 1-2 warm sentences in your Prophet voice presenting the work and crediting $team. This is the only place for roleplay.")
+            if (r.context.preferences.isNotEmpty()) appendLine("The Creator's known preferences (follow them where they fit): ${JSONArray(r.context.preferences)}")
+            if (r.previousDraft != null) {
+                appendLine("This is version ${r.version}. Previous content:")
+                appendLine(r.previousDraft.take(12000))
+                appendLine("The Creator's critique, which this version must fully address: ${JSONObject.quote(r.critique ?: "")}")
+            }
+            appendLine("Reply with JSON only: {\"title\": string, \"intro\": string, \"content\": string}")
+        }
+        return body(prompt, json = true, temperature = 0.4).also {
+            it.getJSONObject("generationConfig").put("maxOutputTokens", 8192)
+        }
+    }
+
     fun parseDraft(replyText: String, r: ArtifactRequest): ArtifactDraft {
         val o = JSONObject(stripFences(replyText))
         val content = o.optString("content").trim()
         if (content.length < 10) error("empty work")
         val clean = if (r.format == ArtifactFormat.CODE) stripFences(content) else content
-        return ArtifactDraft(o.optString("title").trim().take(120).ifBlank { r.subject }, clean, r.format, SOURCE)
+        val title = o.optString("title").trim().removePrefix("# ").take(120).ifBlank { r.subject }
+        val intro = o.optString("intro").trim().takeIf { r.format == ArtifactFormat.MARKDOWN && it.isNotEmpty() && it != "null" }?.take(600)
+        return ArtifactDraft(title, clean, r.format, SOURCE, intro)
     }
 
     // ---- preferences ----
@@ -208,7 +242,8 @@ object GeminiProtocol {
  * schema-constrained JSON so an action is never lost in prose.
  */
 object GeminiChat {
-    val ACTIONS = listOf("CONVERSE", "REMODEL", "BEAUTIFY", "BUILD", "RESEARCH", "CREATE", "REVISE")
+    val ACTIONS = listOf("CONVERSE", "REMODEL", "BEAUTIFY", "BUILD", "RESEARCH", "CREATE", "REVISE", "COMMISSION", "ANSWER")
+    val DELIVERABLES = listOf("report", "guide", "outline", "plan", "checklist", "summary", "tutorial", "code")
 
     fun worldJson(w: com.deanxworld.domain.prophet.LiveWorld): JSONObject = JSONObject().apply {
         val c = w.context
@@ -244,8 +279,10 @@ Choose actionType:
 - REMODEL: rebuild an existing building in a motif. targetBuilding = its key from buildings; motif = PALACE, GRAND_HALL, SPIRE, ZEN_PAVILION, CITADEL or MODERN_GLASS. "The sanctuary" alone means key SANCTUARY (the Prophet's Sanctuary); a landmark only when named. If the motif or building is unclear, CONVERSE and ask.
 - BEAUTIFY: improve the whole island/world/town, no single building, only when the Creator clearly means everywhere.
 - BUILD: a new structure (structure = short name).
-- RESEARCH: study a field (techId = an id from researchableTechs).
-- CREATE: write or make a work (form = one word like poem, song, story, essay, program; topic = a few words).
+- RESEARCH: the people study an in-world field (techId = an id from researchableTechs). Only for those techs.
+- CREATE: an artistic work (form = one word like poem, song, story, essay, program; topic = a few words).
+- COMMISSION: the Creator wants the people, as a project, to research a REAL-WORLD topic or produce a practical deliverable ("have the people research...", "commission a report/guide/outline/plan/code on...", "magpagawa ng report tungkol sa..."). deliverable = report, guide, outline, plan, checklist, summary, tutorial or code; topic = the real-world subject in a few words.
+- ANSWER: the Creator asks you directly for real-world knowledge that needs a substantive, structured answer now (explain, how to, compare, summarize, give me steps, quick guide, "paano...", "ano ang..."). reply = ONE short in-character sentence presenting it (the full answer is written separately); topic = the question in a few words. Questions about the island or its people are CONVERSE.
 - REVISE: change a finished work (workId = its id; critique = what to change).
 When you act, say warmly in the reply that the people begin now. tasteRules: only when the Creator states a lasting taste (e.g. "I love gold trim"), as short imperative rules; otherwise empty.
 """
@@ -283,7 +320,7 @@ When you act, say warmly in the reply that the people begin now. tasteRules: onl
         return JSONObject().put("type", "OBJECT").put("properties", JSONObject().apply {
             put("reply", str(false))
             put("actionType", JSONObject().put("type", "STRING").put("enum", JSONArray(ACTIONS)))
-            for (f in listOf("targetBuilding", "motif", "projectTitle", "summary", "structure", "techId", "form", "topic", "critique")) put(f, str())
+            for (f in listOf("targetBuilding", "motif", "projectTitle", "summary", "structure", "techId", "form", "topic", "critique", "deliverable")) put(f, str())
             put("workId", JSONObject().put("type", "INTEGER").put("nullable", true))
             put("tasteRules", JSONObject().put("type", "ARRAY").put("items", JSONObject().put("type", "STRING")))
         }).put("required", JSONArray(listOf("reply", "actionType")))
@@ -331,10 +368,53 @@ When you act, say warmly in the reply that the people begin now. tasteRules: onl
                 if (work == null) com.deanxworld.domain.prophet.ChatAction.Converse
                 else com.deanxworld.domain.prophet.ChatAction.Revise(work.commandId, (opt("critique") ?: r.text).take(400))
             }
+            "COMMISSION" -> {
+                val d = opt("deliverable")?.lowercase()?.let { s -> DELIVERABLES.firstOrNull { s.contains(it) } ?: if (s.contains("program") || s.contains("script")) "code" else null } ?: "report"
+                val topic = opt("topic") ?: opt("projectTitle")
+                if (topic == null) com.deanxworld.domain.prophet.ChatAction.Converse
+                else com.deanxworld.domain.prophet.ChatAction.Commission(d, topic.take(120))
+            }
+            "ANSWER" -> com.deanxworld.domain.prophet.ChatAction.Answer((opt("topic") ?: r.text).take(160))
             else -> com.deanxworld.domain.prophet.ChatAction.Converse
         }
         val rules = o.optJSONArray("tasteRules")?.let { a -> (0 until a.length()).map { a.optString(it).trim() } }
             .orEmpty().filter { it.length in 4..140 }.take(2)
         return com.deanxworld.domain.prophet.ChatReply(reply, action, rules, opt("summary")?.take(200), GeminiProtocol.SOURCE)
+    }
+}
+
+/** Phase 5.3: a direct real-world answer, written as a clean Markdown deliverable (plain text, not JSON). */
+object GeminiResearch {
+    fun body(r: com.deanxworld.domain.prophet.ResearchRequest): JSONObject = JSONObject().apply {
+        val sys = "You are a careful, practical research assistant. " + GeminiProtocol.DELIVERABLE_RULES +
+            " Keep it focused: usually 250-900 words, longer only when the request needs it."
+        put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+        val prompt = buildString {
+            val recent = r.history.takeLast(4)
+            if (recent.isNotEmpty()) {
+                appendLine("Recent conversation, for context only:")
+                recent.forEach { appendLine((if (it.fromCreator) "User: " else "Assistant: ") + it.text.take(400)) }
+                appendLine()
+            }
+            appendLine("Request: ${r.question}")
+            if (r.preferences.isNotEmpty()) appendLine("The user's standing preferences (follow where relevant): ${JSONArray(r.preferences)}")
+        }
+        put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+        put("generationConfig", JSONObject().apply {
+            put("temperature", 0.4)
+            put("maxOutputTokens", 8192)
+            put("thinkingConfig", JSONObject().put("thinkingLevel", "minimal"))
+        })
+    }
+
+    fun parse(text: String, r: com.deanxworld.domain.prophet.ResearchRequest): com.deanxworld.domain.prophet.ResearchAnswer {
+        var body = text.trim()
+        // A whole answer wrapped in one ```markdown fence is unwrapped; inner code fences stay.
+        Regex("^```(?:markdown|md)?\\s*\n([\\s\\S]*?)\n```\\s*$").find(body)?.let { body = it.groupValues[1].trim() }
+        if (body.length < 20) error("empty answer")
+        val first = body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+        val title = if (first.startsWith("# ")) first.removePrefix("# ").trim() else r.topic.replaceFirstChar { it.uppercase() }
+        if (!first.startsWith("# ")) body = "# $title\n\n$body"
+        return com.deanxworld.domain.prophet.ResearchAnswer(title.take(120), body, GeminiProtocol.SOURCE)
     }
 }

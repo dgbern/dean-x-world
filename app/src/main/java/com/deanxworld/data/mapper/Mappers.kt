@@ -80,7 +80,7 @@ fun ProphetCommand.toEntity() = ProphetCommandEntity(
     id, text, intent, subject, targetTechId, projectId, status, prophetReply, artifact, createdAtWorldMs, completedAtWorldMs,
     parentCommandId, artifactStatus,
 )
-fun ArtifactEntity.toDomain() = Artifact(id, commandId, version, title, format, content, source, critique, createdAtWorldMs)
-fun Artifact.toEntity() = ArtifactEntity(id, commandId, version, title, format, content, source, critique, createdAtWorldMs)
+fun ArtifactEntity.toDomain() = Artifact(id, commandId, version, title, format, content, source, critique, createdAtWorldMs, intro)
+fun Artifact.toEntity() = ArtifactEntity(id, commandId, version, title, format, content, source, critique, createdAtWorldMs, intro)
 fun DivinePreferenceEntity.toDomain() = DivinePreference(id, rule, sourceCommandId, createdAtWorldMs, active)
 fun DivinePreference.toEntity() = DivinePreferenceEntity(id, rule, sourceCommandId, createdAtWorldMs, active)

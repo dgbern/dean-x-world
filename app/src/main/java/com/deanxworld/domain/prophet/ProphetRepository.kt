@@ -18,6 +18,8 @@ sealed interface Decree {
     data class Beautify(val scope: String, override val reply: String) : Decree
     /** Phase 5.2: rebuild an existing building in a new motif. */
     data class Remodel(val targetKey: String, val targetName: String, val motif: com.deanxworld.domain.model.Motif, val title: String, override val reply: String) : Decree
+    /** Phase 5.3: real-world research or a practical deliverable, e.g. ("report", "solar water heaters"). */
+    data class Commission(val deliverable: String, val topic: String, override val reply: String) : Decree
     data class Unknown(override val reply: String) : Decree
 }
 
@@ -59,7 +61,8 @@ data class ArtifactRequest(
     val critique: String? = null,
 )
 
-data class ArtifactDraft(val title: String, val content: String, val format: ArtifactFormat, val source: String)
+/** [intro]: Phase 5.3, the Prophet's in-character presentation, kept out of the clean [content]. */
+data class ArtifactDraft(val title: String, val content: String, val format: ArtifactFormat, val source: String, val intro: String? = null)
 
 /**
  * The single bridge between the user and the civilization (DESIGN.md 2B).
@@ -81,4 +84,7 @@ interface ProphetRepository {
 
     /** Phase 5.2: one turn of the conversation: a reply in character and, maybe, an action. */
     suspend fun converse(request: ChatRequest): ChatReply = LocalChat.reply(request)
+
+    /** Phase 5.3: a direct real-world answer as a clean Markdown deliverable. */
+    suspend fun research(request: ResearchRequest): ResearchAnswer = LocalChat.research(request)
 }

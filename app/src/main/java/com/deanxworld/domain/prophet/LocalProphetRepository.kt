@@ -55,9 +55,7 @@ class LocalProphetRepository : ProphetRepository {
         return Decree.Unknown(HELP)
     }
 
-    private fun findTech(t: String) = TechCatalog.nodes
-        .filter { t.contains(it.name.lowercase()) || t.contains(it.id.lowercase().replace('_', ' ')) }
-        .maxByOrNull { it.name.length }
+    private fun findTech(t: String) = techIn(t)
 
     override suspend fun brief(digest: DigestSummary, context: ProphetContext): String {
         if (digest.isEmpty) return "Creator, all is calm. The people continue their work."
@@ -87,6 +85,15 @@ class LocalProphetRepository : ProphetRepository {
             .ifEmpty { "the people" }
         val revised = request.critique?.let { "\n\n(Revised at the Creator's word: \"$it\")" }.orEmpty()
         return when {
+            request.format == ArtifactFormat.MARKDOWN -> {
+                val topic = request.subject.substringAfter(" on ", request.subject)
+                ArtifactDraft(
+                    title = "${request.form.replaceFirstChar { it.uppercase() }}: $topic",
+                    content = LocalChat.offlineFramework(topic, request.form),
+                    format = ArtifactFormat.MARKDOWN, source = SOURCE,
+                    intro = "Creator, $team gathered what they could without the wider world. Here is the framework of the ${request.form}; ask for a revision once we are connected again.",
+                )
+            }
             request.format == ArtifactFormat.CODE -> ArtifactDraft(
                 title = "Program: ${request.subject.take(60)}",
                 content = buildString {
@@ -151,6 +158,9 @@ class LocalProphetRepository : ProphetRepository {
     }
 
     companion object {
+        fun techIn(t: String) = TechCatalog.nodes
+            .filter { t.contains(it.name.lowercase()) || t.contains(it.id.lowercase().replace('_', ' ')) }
+            .maxByOrNull { it.name.length }
         const val SOURCE = "LOCAL"
         const val HELP = "I did not understand, Creator. Try \"Research steam power\", \"Build a sanctuary\", " +
             "\"Write a poem about the stars\" or \"Write a program that sorts names\", or \"Beautify the island\"."

@@ -21,6 +21,7 @@ class IssueCommandUseCase(private val session: WorldSession) {
         /** Project title prefix of an island-wide Beautify decree. */
         const val BEAUTIFY_PREFIX = "Beautify: "
         const val REMODEL_PREFIX = "Remodel: "
+        const val COMMISSION_PREFIX = "Commission: "
     }
 
     data class Result(val command: ProphetCommand, val snapshot: WorldSnapshot)
@@ -50,6 +51,7 @@ class IssueCommandUseCase(private val session: WorldSession) {
             is Decree.Remodel -> Triple(CommandIntent.REMODEL, decree.title, null)
             is Decree.Beautify -> Triple(CommandIntent.BEAUTIFY, "Beautify ${decree.scope}", null)
             is Decree.Create -> Triple(CommandIntent.CREATE, "${decree.form} about ${decree.topic}", null)
+            is Decree.Commission -> Triple(CommandIntent.COMMISSION, "${decree.deliverable} on ${decree.topic}", null)
             is Decree.Unknown -> Triple(CommandIntent.UNKNOWN, text.trim(), null)
         }
 
@@ -85,6 +87,15 @@ class IssueCommandUseCase(private val session: WorldSession) {
                 // A remodel reworks what stands: 40% of a new building's work, Builders and Architects first.
                 val (s, p) = DecreePlanner.addProject(snapshot, ProjectKind.CONSTRUCTION, "$REMODEL_PREFIX${decree.title}", revision = true)
                 snapshot = s
+                projectId = p.id
+            }
+            is Decree.Commission -> {
+                // Real-world research: the scholars (Thinkers) lead; code goes to the Software Engineers' kind of work.
+                val code = decree.deliverable in setOf("code", "program", "script")
+                val (s, p) = DecreePlanner.addProject(snapshot, if (code) ProjectKind.SOFTWARE else ProjectKind.CREATIVE,
+                    "$COMMISSION_PREFIX${decree.deliverable.replaceFirstChar { it.uppercase() }} on ${decree.topic}")
+                val scholars = p.copy(requiredRoleId = com.deanxworld.domain.catalog.RoleCatalog.THINKER)
+                snapshot = s.copy(projects = s.projects.map { if (it.id == p.id) scholars else it })
                 projectId = p.id
             }
             is Decree.Unknown -> status = CommandStatus.REJECTED

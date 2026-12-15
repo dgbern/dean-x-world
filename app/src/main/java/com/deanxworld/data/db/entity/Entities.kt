@@ -175,6 +175,8 @@ data class ArtifactEntity(
     val source: String,
     val critique: String?,
     val createdAtWorldMs: Long,
+    // v6
+    val intro: String? = null,
 )
 
 @Entity(tableName = "divine_preference")
@@ -196,6 +198,9 @@ data class ProphetMessageEntity(
     val commandId: Long?,
     val createdAtWorldMs: Long,
     val createdAtRealMs: Long,
+    // v6
+    val title: String? = null,
+    val body: String? = null,
 )
 
 @Entity(tableName = "building_remodel", indices = [Index("targetKey")])

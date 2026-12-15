@@ -171,3 +171,22 @@ The World tab shows the civilization as a small pixel-art island, drawn 100% in 
 - Cause, measured on 2026-12-15: `gemini-flash-latest` now resolves to a larger Flash model whose **free tier allows 20 requests a day**. Once spent, every call returned 429 and the app retried 429/503 inside 120–240 s timeouts; the same model also thinks by default before answering.
 - Fix: chat uses `gemini-flash-lite-latest` with `thinkingConfig.thinkingLevel = "minimal"` (Gemini 3 models take a level, not `thinkingBudget`; a budget of 0 is rejected with HTTP 400), a short system prompt, at most 500 output tokens, one 1 s retry on 503, and a 12 s cap before the offline Prophet answers. Measured: 1–2 s per reply. A per-day 429 marks that model spent until its quota resets (no retries); finished works try Flash first and fall back to Lite.
 
+## 9. Phase 5.3: Real-World Research, Copy and PDF
+
+### A. Two kinds of research
+- **In-world research** stays as it was: "research steam power" opens a `TechCatalog` field for the people (RESEARCH).
+- **Real-world work** has two paths, chosen by how the Creator asks:
+  - **Commission** (COMMISSION, the default when framed as a job for the people: "have the people research solar water heaters", "write a guide on…", "magpagawa ng ulat tungkol sa…", or "research X" when X is not a tech). It becomes a USER_COMMAND project titled `Commission: <Deliverable> on <topic>` (Thinkers lead; code commissions are software work). When it completes, Gemini writes the full deliverable (report, guide, outline, plan, checklist, summary, tutorial or code) and it is saved as a MARKDOWN work in Projects with versions and Revise, like every other work.
+  - **Direct answer** (ANSWER, for a direct question in chat: "how do I measure superheat?", "paano magtipid sa kuryente?"). The Prophet replies in one in-character line, then a second call writes the answer as clean Markdown straight into the chat. Questions about the island stay CONVERSE.
+- Offline, both paths still work but say so: the deliverable is a clearly labeled framework (key questions, where to check, next steps), never invented facts.
+
+### B. Roleplay kept apart from the deliverable
+- Room v6 (`MIGRATION_5_6`, adds nullable columns only): `artifact.intro` holds the Prophet's short in-character presentation; `content` is the clean deliverable. `prophet_message.title` and `.body` hold a direct answer; `text` is the Prophet's line.
+- Deliverable prompts (`GeminiProtocol.DELIVERABLE_RULES`) ask for one `# ` title, `## ` sections, bullets, numbered steps, bold labels and fenced code; no tables, no roleplay, no game references; honest about uncertainty; in the Creator's language.
+- Direct answers use Flash-Lite with minimal thinking (about 7 s measured for a 2,500-character answer), 60 s cap, then the offline framework.
+
+### C. Copy and PDF
+- **Copy** in the Work Viewer copies the clean work; a small "Copy" on each Prophet reply copies its words; research answers copy their body. A "Copied to clipboard" toast confirms.
+- **Save PDF** opens the system save dialog (Storage Access Framework, `CreateDocument("application/pdf")`); **Share** writes the PDF to `cache/pdf/` and opens the share sheet through a `FileProvider` (read-only grant, only that folder, one file kept at a time).
+- `ui/export/MarkdownPdf` draws on Android's own `PdfDocument`: A4, 54 pt margins, title with a gold rule, headings kept with their first lines, wrapped paragraphs, bullets (nested), numbered steps, checkboxes, quotes, monospace code panels, page breaks only between lines, "Page n of N" and a footer with the title and world date. `domain/text/Markdown` is the shared parser (pure Kotlin, unit-tested); `ui/export/MarkdownText` draws the same blocks on screen.
+

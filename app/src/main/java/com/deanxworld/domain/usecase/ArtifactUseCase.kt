@@ -72,7 +72,7 @@ class ArtifactUseCase(
                     Artifact(
                         commandId = targetId, version = req.version, title = draft.title, format = draft.format,
                         content = draft.content, source = draft.source, critique = req.critique,
-                        createdAtWorldMs = s.world.worldTimeMs,
+                        createdAtWorldMs = s.world.worldTimeMs, intro = draft.intro,
                     ),
                 )
                 session.commands.byId(c.id)?.let {
@@ -103,6 +103,7 @@ class ArtifactUseCase(
         val previous = session.commands.artifacts(target.id)
         val form = formOf(target)
         val format = when {
+            target.intent == CommandIntent.COMMISSION -> ArtifactFormat.MARKDOWN
             form in LocalProphetRepository.CODE_FORMS -> ArtifactFormat.CODE
             target.intent == CommandIntent.CREATE && form !in LocalProphetRepository.PROSE_FORMS -> ArtifactFormat.VERSE
             else -> ArtifactFormat.PROSE
@@ -155,6 +156,7 @@ class ArtifactUseCase(
             CommandIntent.BUILD -> "dedication"
             CommandIntent.BEAUTIFY -> "civic chronicle"
             CommandIntent.REMODEL -> "dedication"
+            CommandIntent.COMMISSION -> c.subject.substringBefore(" on ").trim().ifEmpty { "report" }
             else -> c.subject.substringBefore(" about ").trim().ifEmpty { "poem" }
         }
     }

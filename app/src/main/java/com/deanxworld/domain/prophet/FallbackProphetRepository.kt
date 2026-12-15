@@ -54,6 +54,9 @@ class FallbackProphetRepository(
     override suspend fun converse(request: ChatRequest): ChatReply =
         attempt("chat", { it.converse(request) }, { local.converse(request) })
 
+    override suspend fun research(request: ResearchRequest): ResearchAnswer =
+        attempt("research", { it.research(request) }, { local.research(request) })
+
     override suspend fun extractPreferences(critique: String, subject: String, existing: List<String>): List<String> =
         attempt("preferences", { it.extractPreferences(critique, subject, existing) }, { local.extractPreferences(critique, subject, existing) })
 }

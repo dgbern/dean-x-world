@@ -25,8 +25,8 @@ class ChatRepositoryImpl(private val db: AppDatabase) : ChatRepository {
     override suspend fun updateRemodel(remodel: BuildingRemodel) = remodelDao.update(remodel.toEntity())
     override suspend fun deleteRemodels() = remodelDao.deleteAll()
 
-    private fun ProphetMessage.toEntity() = ProphetMessageEntity(id, role, text, source, actionType, commandId, createdAtWorldMs, createdAtRealMs)
-    private fun ProphetMessageEntity.toDomain() = ProphetMessage(id, role, text, source, actionType, commandId, createdAtWorldMs, createdAtRealMs)
+    private fun ProphetMessage.toEntity() = ProphetMessageEntity(id, role, text, source, actionType, commandId, createdAtWorldMs, createdAtRealMs, title, body)
+    private fun ProphetMessageEntity.toDomain() = ProphetMessage(id, role, text, source, actionType, commandId, createdAtWorldMs, createdAtRealMs, title, body)
     private fun BuildingRemodel.toEntity() =
         BuildingRemodelEntity(id, targetKey, targetName, motif, tier, projectId, commandId, status, createdAtWorldMs, completedAtWorldMs)
     private fun BuildingRemodelEntity.toDomain() =

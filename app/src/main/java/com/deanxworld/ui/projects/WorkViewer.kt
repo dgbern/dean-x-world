@@ -60,6 +60,7 @@ fun WorkViewer(
     // A full-screen layer in the activity (not a Dialog), so the activity's adjustResize and
     // window insets keep the critique field and its button above the keyboard and nav bar.
     BackHandler(onBack = onClose)
+    val actions = com.deanxworld.ui.export.rememberDeliverableActions()
     run {
         Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             var selected by rememberSaveable(command.id) { mutableIntStateOf(-1) }
@@ -85,6 +86,11 @@ fun WorkViewer(
                         Tag(if (art.source == "GEMINI") "Gemini" else "Offline", if (art.source == "GEMINI") Color(0xFF0090FF) else Color(0xFF8B8D98))
                         Tag("v${art.version} · ${TimeScale.formatWorld(art.createdAtWorldMs)}", MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    // Phase 5.3: copy the clean work, or export it as a PDF.
+                    com.deanxworld.ui.export.DeliverableButtons(
+                        actions, art.content,
+                        com.deanxworld.ui.export.MarkdownPdf.Doc(art.title, pdfMarkdown(art), "Dean x World · ${TimeScale.formatWorld(art.createdAtWorldMs)} · v${art.version}"),
+                    )
                     art.critique?.let {
                         Text("Your critique: \"$it\"", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
@@ -93,6 +99,15 @@ fun WorkViewer(
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                     when {
+                        art != null && art.format == ArtifactFormat.MARKDOWN -> SelectionContainer {
+                            Column {
+                                art.intro?.let {
+                                    Text(it, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+                                }
+                                com.deanxworld.ui.export.MarkdownText(art.content, base = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
                         art != null -> SelectionContainer {
                             Text(
                                 art.content,
@@ -134,4 +149,12 @@ fun WorkViewer(
             }
         }
     }
+}
+
+/** The work as Markdown for the PDF: deliverables already are; poems keep their line breaks; code becomes one block. */
+internal fun pdfMarkdown(a: Artifact): String = when (a.format) {
+    ArtifactFormat.MARKDOWN -> a.content
+    ArtifactFormat.CODE -> "```\n${a.content}\n```"
+    ArtifactFormat.VERSE -> a.content.lines().joinToString("\n") { if (it.isBlank()) "" else it.trimEnd() + "  " }
+    ArtifactFormat.PROSE -> a.content
 }

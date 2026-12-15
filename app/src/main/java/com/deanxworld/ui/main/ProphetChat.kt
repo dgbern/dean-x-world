@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,7 @@ fun ProphetChatSheet(
     onClose: () -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val actions = com.deanxworld.ui.export.rememberDeliverableActions()
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().navigationBarsPadding()) {
             Text(
@@ -95,7 +97,7 @@ fun ProphetChatSheet(
                         Spacer(Modifier.size(4.dp))
                     }
                 }
-                items(messages, key = { it.id }) { Bubble(it, onOpenWork) }
+                items(messages, key = { it.id }) { Bubble(it, onOpenWork, actions) }
                 if (listening) item { Listening() }
             }
             ChatInput(listening, onSend, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
@@ -104,11 +106,12 @@ fun ProphetChatSheet(
 }
 
 @Composable
-private fun Bubble(m: ProphetMessage, onOpenWork: (Long) -> Unit) {
+private fun Bubble(m: ProphetMessage, onOpenWork: (Long) -> Unit, actions: com.deanxworld.ui.export.DeliverableActions? = null) {
     val mine = m.role == ChatRole.CREATOR
+    val body = m.body
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(
-            Modifier.widthIn(max = 300.dp)
+            Modifier.widthIn(max = if (body != null) 360.dp else 300.dp)
                 .background(
                     if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
                     RoundedCornerShape(14.dp),
@@ -116,6 +119,18 @@ private fun Bubble(m: ProphetMessage, onOpenWork: (Long) -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Text(m.text, style = MaterialTheme.typography.bodyMedium)
+            // Phase 5.3: a direct research answer: the clean deliverable, apart from the Prophet's words above.
+            if (body != null) {
+                Column(
+                    Modifier.padding(top = 8.dp).fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                ) {
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        com.deanxworld.ui.export.MarkdownText(body)
+                    }
+                }
+            }
             if (!mine) {
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     m.source?.let { SourceBadge(it) }
@@ -123,6 +138,20 @@ private fun Bubble(m: ProphetMessage, onOpenWork: (Long) -> Unit) {
                         Spacer(Modifier.width(6.dp))
                         Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
+                    if (actions != null && body == null) {
+                        Spacer(Modifier.weight(1f, fill = false).width(8.dp))
+                        Text(
+                            "Copy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 8.dp).clickable { actions.copy(m.text) }.padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                if (actions != null && body != null) {
+                    com.deanxworld.ui.export.DeliverableButtons(
+                        actions, body,
+                        com.deanxworld.ui.export.MarkdownPdf.Doc(m.title ?: "The Prophet's answer", body,
+                            "Dean x World · ${com.deanxworld.domain.engine.TimeScale.formatWorld(m.createdAtWorldMs)}"),
+                    )
                 }
             }
         }
@@ -136,6 +165,8 @@ fun actionLabel(type: String?): String? = when (type) {
     "RESEARCH" -> "Research decreed"
     "CREATE" -> "Work commissioned"
     "REVISE" -> "Revision started"
+    "COMMISSION" -> "Commission started"
+    "ANSWER" -> "Research answer"
     else -> null
 }
 

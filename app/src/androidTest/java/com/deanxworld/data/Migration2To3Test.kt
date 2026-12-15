@@ -64,7 +64,7 @@ class Migration2To3Test {
         helper.runMigrationsAndValidate(dbName, 3, true, MIGRATION_2_3).close()
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, com.deanxworld.data.db.MIGRATION_4_5).build()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, com.deanxworld.data.db.MIGRATION_4_5, com.deanxworld.data.db.MIGRATION_5_6).build()
         try {
             val repo = WorldRepositoryImpl(db)
             val snapshot = runBlocking { repo.loadSnapshot() }
