@@ -39,7 +39,8 @@ data class WorldLayout(val walkers: List<Walker>, val sites: List<Site>, val tea
         /** Pure function of the snapshot, so it is unit-tested and only rebuilt when the world changes. */
         fun of(s: WorldSnapshot): WorldLayout {
             val projects = s.projects.filter { it.status == ProjectStatus.ACTIVE }.associateBy { it.id }
-            val construction = projects.values.filter { it.kind == ProjectKind.CONSTRUCTION }.sortedBy { it.id }
+            // Phase 8A: the people's own free-will builds stand on the island map, not as decree sites.
+            val construction = projects.values.filter { it.kind == ProjectKind.CONSTRUCTION && !it.title.startsWith(com.deanxworld.domain.engine.FreeWillPlanner.PREFIX) }.sortedBy { it.id }
             val sites = construction.mapIndexed { i, p ->
                 val a = (-PI / 2 + i * (2 * PI / maxOf(6, construction.size))).toFloat()
                 Site(
@@ -80,7 +81,8 @@ data class WorldLayout(val walkers: List<Walker>, val sites: List<Site>, val tea
                 val h = hash(c.id)
                 val (cx, cy, spread) = when {
                     p == null -> Triple(Zone.SANCTUARY.x, Zone.SANCTUARY.y, Zone.SANCTUARY.radius * 0.8f)
-                    p.kind == ProjectKind.CONSTRUCTION -> siteById.getValue(p.id).let { Triple(it.x, it.y, 46f) }
+                    p.kind == ProjectKind.CONSTRUCTION && p.id in siteById -> siteById.getValue(p.id).let { Triple(it.x, it.y, 46f) }
+                    p.kind == ProjectKind.CONSTRUCTION -> Triple(Zone.SANCTUARY.x, Zone.SANCTUARY.y, Zone.SANCTUARY.radius * 0.8f)
                     p.kind == ProjectKind.ARCHIVE -> Triple(Zone.ARCHIVE.x, Zone.ARCHIVE.y, Zone.ARCHIVE.radius * 0.85f)
                     else -> gather.getValue(p.id).let { Triple(it.first, it.second, 52f) }
                 }

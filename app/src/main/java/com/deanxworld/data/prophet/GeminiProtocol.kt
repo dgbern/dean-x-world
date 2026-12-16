@@ -298,6 +298,18 @@ object GeminiChat {
                 if (v.mineralBoost) put("rareMinerals", "speeding research")
             })
         }
+        w.creations?.let { v ->
+            put("peoplesCreations", JSONObject().apply {
+                put("standing", v.standing)
+                put("underway", v.building)
+                put("terrainShaped", v.terrainShaped)
+                put("traditionsAndTitles", v.traditions)
+                if (v.latest.isNotEmpty()) put("latest", JSONArray(v.latest))
+                if (v.underway.isNotEmpty()) put("rising", JSONArray(v.underway))
+                if (v.culture.isNotEmpty()) put("inventedCulture", JSONArray(v.culture))
+                if (v.aiCount > 0) put("fromImagination", JSONObject().put("count", v.aiCount).put("latest", JSONArray(v.latestAi)))
+            })
+        }
         w.systems?.let { v ->
             put("systems", JSONObject().apply {
                 v.power?.let { put("power", it) }

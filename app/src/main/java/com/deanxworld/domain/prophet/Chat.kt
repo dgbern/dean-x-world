@@ -46,6 +46,8 @@ data class LiveWorld(
     val culture: CultureFacts? = null,
     /** Phase 7: the remodel styles this world knows (the six, plus any an expedition brought home). */
     val motifs: List<com.deanxworld.domain.model.Motif> = com.deanxworld.domain.model.Motif.base,
+    /** Phase 8A: what the people conceived and built of their own free will; null until any exists. */
+    val creations: CreationFacts? = null,
 )
 
 /** Phase 7: the island's travel and culture, compact for the Prophet. */

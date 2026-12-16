@@ -100,7 +100,9 @@ class SimulationEngineTest {
         }
         // Phase 6A: civic works are their own stream and don't take research slots.
         val active = s.projects.count {
-            it.status == ProjectStatus.ACTIVE && it.kind != ProjectKind.ARCHIVE && !it.title.startsWith(com.deanxworld.domain.engine.CivicPlanner.CIVIC_PREFIX)
+            it.status == ProjectStatus.ACTIVE && it.kind != ProjectKind.ARCHIVE && !it.title.startsWith(com.deanxworld.domain.engine.CivicPlanner.CIVIC_PREFIX) &&
+                // Phase 8A: free-will builds are the people's own stream too (at most two at a time).
+                !it.title.startsWith(com.deanxworld.domain.engine.FreeWillPlanner.PREFIX)
         }
         assertTrue(active <= config.maxConcurrentResearch)
     }

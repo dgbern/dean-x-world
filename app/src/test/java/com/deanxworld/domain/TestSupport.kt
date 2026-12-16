@@ -48,6 +48,18 @@ class InMemoryWorldRepository : WorldRepository {
         saveSnapshot(snapshot, newEvents, emptyList())
     }
     override fun observeRecentEvents(limit: Int): Flow<List<SimEvent>> = events.map { it.takeLast(limit).reversed() }
+    override suspend fun setCanopy(permille: Int) {
+        snapshot = snapshot?.let { it.copy(world = it.world.copy(canopyPermille = permille)) }
+    }
+    override suspend fun saveCreationNote(kind: String, id: Long, markdown: String) {
+        val s = snapshot ?: return
+        val c = s.creations
+        snapshot = s.copy(creations = when (kind) {
+            "C" -> c.copy(creations = c.creations.map { if (it.id == id) it.copy(cachedNoteMarkdown = markdown) else it })
+            "T" -> c.copy(terrain = c.terrain.map { if (it.id == id) it.copy(cachedNoteMarkdown = markdown) else it })
+            else -> c.copy(culture = c.culture.map { if (it.id == id) it.copy(cachedNoteMarkdown = markdown) else it })
+        })
+    }
     override suspend fun eventsSince(worldMs: Long): List<SimEvent> = events.value.filter { it.worldTimeMs > worldMs }
     override fun observeRecentTrials(limit: Int): Flow<List<PrototypeTrial>> = trials.map { it.takeLast(limit).reversed() }
     override suspend fun elders(limit: Int, offset: Int) = elders.sortedByDescending { it.retiredAtWorldMs }.drop(offset).take(limit)

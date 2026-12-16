@@ -52,7 +52,38 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class IslandFrameTimeTest {
-    @Test fun aFullPhase7FrameStaysUnder8ms() {
+    /** Phase 8A: 60 creations (accents, craft, two rising), 24 terrain projects, as a long-lived island has. */
+    private fun freeWill(): com.deanxworld.domain.model.CreationState {
+        val kinds = com.deanxworld.domain.creation.AccentKind.entries
+        val crafts = com.deanxworld.domain.creation.CraftKind.entries
+        val creations = (1L..60L).map { i ->
+            val json = "{\"w\":${1 + i % 3},\"h\":${1 + (i / 3) % 3},\"palette\":\"${com.deanxworld.domain.creation.BlueprintPalette.entries[(i % 8).toInt()].name}\",\"primitives\":[" +
+                "{\"t\":\"RECT\",\"x\":1,\"y\":0,\"w\":6,\"h\":${8 + i % 10}},{\"t\":\"LIGHT_GRID\",\"x\":2,\"y\":1,\"w\":4,\"h\":${6 + i % 8},\"c\":4}," +
+                "{\"t\":\"DOME\",\"x\":1,\"y\":${8 + i % 10},\"w\":6,\"h\":3,\"c\":2},{\"t\":\"GREENERY\",\"x\":0,\"y\":0,\"w\":2,\"h\":2}," +
+                "{\"t\":\"ANIMATED_ACCENT\",\"x\":4,\"y\":${11 + i % 10},\"k\":\"${kinds[(i % kinds.size).toInt()].name}\"}]}"
+            val rules = buildList {
+                add(com.deanxworld.domain.creation.Rule(com.deanxworld.domain.creation.RuleType.GATHERING_HUB, name = "Hub $i", amount = 12))
+                if (i % 6 == 0L) add(com.deanxworld.domain.creation.Rule(com.deanxworld.domain.creation.RuleType.CUSTOM_TRANSIT_CRAFT, amount = 1, craft = crafts[(i / 6 % crafts.size).toInt()]))
+            }
+            com.deanxworld.domain.model.CustomCreation(
+                id = i, kind = com.deanxworld.domain.model.CreationKind.STRUCTURE, title = "Creation $i", summary = "",
+                blueprint = com.deanxworld.domain.creation.BlueprintSanitizer.sanitize(json, i), rules = rules,
+                status = if (i > 58) com.deanxworld.domain.model.CreationStatus.BUILDING else com.deanxworld.domain.model.CreationStatus.STANDING,
+                projectId = if (i > 58) 9000 + i else null, designers = "A, B", lineage = null, inspiration = null, linkedDiscoveryId = null,
+                proposedAtWorldMs = i * 1000, completedAtWorldMs = if (i > 58) null else i * 1000 + 500, attempt = 1, version = 1, siteKey = null,
+                originSource = com.deanxworld.domain.model.OriginSource.LOCAL, inspirationSummary = null, cachedNoteMarkdown = null,
+            )
+        }
+        val tk = com.deanxworld.domain.creation.TerrainKind.entries
+        val terrain = (1L..24L).map { i ->
+            com.deanxworld.domain.model.TerrainMod(id = i, kind = tk[(i % tk.size).toInt()], name = "Terrain $i",
+                status = if (i == 24L) com.deanxworld.domain.model.CreationStatus.BUILDING else com.deanxworld.domain.model.CreationStatus.STANDING,
+                projectId = if (i == 24L) 9500L else null, tiles = 20, designers = "A", proposedAtWorldMs = i * 1000 + 100)
+        }
+        return com.deanxworld.domain.model.CreationState(creations, terrain, emptyList())
+    }
+
+    @Test fun aFullPhase8AFrameStaysUnder4ms() {
         val seed = 1797320969088L
         val g = SeedGenerator.genesis(seed = seed, nowRealMs = 0, population = 390).snapshot
         val works = (TransportPlanner.TOWNS + CultureView.TRANSPORT + listOf(CivicKey.HYDRO_DAM, CivicKey.DATA_CENTER))
@@ -62,6 +93,7 @@ class IslandFrameTimeTest {
                 festivalUntilWorldMs = 321 * TimeScale.YEAR_MS, floraPalettes = setOf(0, 2, 4)),
             techStates = TechCatalog.nodes.map { TechState(it.id, TechStatus.UNLOCKED, 0) },
             civic = g.civic.copy(works = works, government = Government(GovernmentForm.REPUBLIC, null, "Quillon", 0, 0, 0)),
+            creations = freeWill(),
         )
         val town = TownPlanner(IslandGenerator.generate(seed), TownInputs.of(world).copy(scale = ScaleStyle.MONUMENTAL)).plan()
         val baked = Bake.of(town)
@@ -145,7 +177,7 @@ class IslandFrameTimeTest {
             java.io.File(dir, name).outputStream().use { img.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         val kAll = w / baked.w
-        png("p7-island-day.png", kAll, Offset(0f, (h - baked.h * kAll) / 2f), 0f, 400)
+        png("p8a-island-day.png", kAll, Offset(0f, (h - baked.h * kAll) / 2f), 0f, 400)
         png("p7-town-night.png", k, offset, 0.85f, 90)
         val pier = town.transport?.pier
         if (pier != null) {
@@ -160,6 +192,13 @@ class IslandFrameTimeTest {
             val ay = (a.y0 + a.y1) / 2f * TILE_PX
             png("p7-airport.png", ka, Offset(w / 2f - ax * ka, h / 2f - ay * ka), 0f, 600)
         }
-        assertTrue("p95 frame $p95 ms", p95 < 8.0)
+        // Phase 8A: a close-up of the people's own creations.
+        town.structures.firstOrNull { it.kind == com.deanxworld.ui.world.island.Kind.CREATION && !it.scaffold }?.let { c ->
+            val kc = k * 2f
+            png("p8a-creations.png", kc, Offset(w / 2f - c.x * kc, h / 2f - c.y * kc), 0f, 200)
+            png("p8a-creations-night.png", kc, Offset(w / 2f - c.x * kc, h / 2f - c.y * kc), 0.85f, 60)
+        }
+        android.util.Log.i("Phase8A", "creations placed ${town.structures.count { it.kind == com.deanxworld.ui.world.island.Kind.CREATION }}, patches ${town.freeWill?.patches?.size}, accents ${town.freeWill?.accents?.size}, craft ${town.freeWill?.crafts?.size}, canopy ${town.freeWill?.canopyPermille}")
+        assertTrue("p95 frame $p95 ms", p95 < 4.0)
     }
 }

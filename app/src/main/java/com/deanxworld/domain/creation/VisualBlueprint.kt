@@ -55,7 +55,7 @@ data class VisualBlueprint(
 
     fun toJson(): String = MiniJson.write(
         mapOf(
-            "w" to footprintW, "h" to footprintH, "palette" to palette.name,
+            "w" to footprintW, "h" to footprintH, "palette" to palette.name, "fallback" to fallback,
             "primitives" to primitives.map { p ->
                 buildMap {
                     put("t", p.type.name); put("x", p.x); put("y", p.y); put("w", p.w); put("h", p.h); put("c", p.c)
@@ -96,7 +96,7 @@ object BlueprintSanitizer {
         val parsed = raw.asSequence().take(MAX_PRIMITIVES * 2).mapNotNull { (it as? Map<*, *>)?.let(::primitive) }.toList()
         val clean = clean(parsed, fw, fh)
         if (clean.none { it.type != PrimitiveType.ANIMATED_ACCENT && it.y == 0 }) return fallback(key, fw, fh, palette)
-        return VisualBlueprint(fw, fh, palette, clean)
+        return VisualBlueprint(fw, fh, palette, clean, fallback = root["fallback"] == true)
     }
 
     /** Re-sanitizes an already-built blueprint (used for locally composed ones). */

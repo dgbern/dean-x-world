@@ -95,9 +95,18 @@ object WorldSafetyValidator {
             // Two-word phrases in the list (e.g. "mine field", "flood the").
             HOSTILE_WORDS.firstOrNull { ' ' in it && " $joined ".contains(" $it ") }?.let { return Verdict.no("not benevolent: \"$it\"") }
             // Spelled-out letters ("w e a p o n", "b-o-m-b").
-            if (words.size > 2 && words.all { it.length == 1 }) {
-                val squashed = words.joinToString("")
-                if (squashed in HOSTILE_WORDS || HOSTILE_STEMS.any { squashed.contains(it) }) return Verdict.no("not benevolent")
+            // Any run of 3+ single letters is read as one word, wherever it sits in the text.
+            var i = 0
+            while (i < words.size) {
+                if (words[i].length != 1) { i++; continue }
+                var j = i
+                while (j < words.size && words[j].length == 1) j++
+                if (j - i >= 3) {
+                    val squashed = words.subList(i, j).joinToString("")
+                    if (HOSTILE_WORDS.any { ' ' !in it && squashed.contains(it) && it.length >= 3 } || HOSTILE_STEMS.any { squashed.contains(it) })
+                        return Verdict.no("not benevolent")
+                }
+                i = j
             }
         }
         return Verdict(true)

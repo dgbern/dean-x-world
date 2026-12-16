@@ -168,7 +168,8 @@ class ChatUseCase(
         val events = session.repository.eventsSince(s.world.worldTimeMs - 3 * TimeScale.DAY_MS).takeLast(5).map { it.message.take(140) }
         val beauty = s.projects.count { it.title.startsWith(BEAUTIFY_PREFIX) && it.status == ProjectStatus.COMPLETED }.coerceAtMost(5)
         val civic = CivicView.facts(s, session.repository.notableElders(3), session.repository.elderCount())
-        return LiveWorld(ctx, season, active, activeDecrees, notable, mentioned, buildings, beauty, works, events, civic, SystemsView.facts(s), CultureView.facts(s), CultureView.motifs(s))
+        return LiveWorld(ctx, season, active, activeDecrees, notable, mentioned, buildings, beauty, works, events, civic, SystemsView.facts(s), CultureView.facts(s), CultureView.motifs(s),
+            com.deanxworld.domain.prophet.CreationFacts.of(s))
     }
 
     companion object {

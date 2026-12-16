@@ -131,7 +131,11 @@ class Phase6ATest {
         val t1 = TownPlanner(map, before.copy(civic = TownInputs.of(later).civic)).plan()
         t0.roads.forEachIndexed { i, r -> assertTrue("road $i moved", r.tiles.contentEquals(t1.roads[i].tiles)) }
         val after = t1.structures.map { Triple(it.x, it.y, it.kind) }.toSet()
-        val moved = t0.structures.filter { it.kind != Kind.TREE && it.kind.ordinal > Kind.ECO_TOWER.ordinal && Triple(it.x, it.y, it.kind) !in after }
+        // Phase 8A free-will creations are placed after the civic layer (DESIGN.md §13.F), so removing
+        // every civic work at once (t0) can shift them; with the civic layer fixed they never move.
+        val moved = t0.structures.filter {
+            it.kind != Kind.TREE && it.kind != Kind.CREATION && it.kind != Kind.TERRAIN && it.kind.ordinal > Kind.ECO_TOWER.ordinal && Triple(it.x, it.y, it.kind) !in after
+        }
         assertTrue("moved: $moved", moved.isEmpty())
         // The terrain is the seed's own, untouched.
         assertEquals(IslandGenerator.generate(later.world.rngSeed).ascii(), map.ascii())

@@ -145,6 +145,11 @@ object LocalChat {
             return ChatReply(lines.joinToString(" "), ChatAction.Converse, source = SOURCE)
         }
 
+        // 4a. Phase 8A: what the people conceived of their own free will.
+        // Only a question about the island's own people, so "create a poem about guilds" stays a decree
+        // and "what is a guild?" stays a real-world answer.
+        if (CREATIONS.containsMatchIn(t) && isQuestion(t) && (ISLAND.containsMatchIn(t) || OWN_IDEAS.containsMatchIn(t))) return ChatReply(creations(lang, w), ChatAction.Converse, source = SOURCE)
+
         // 4. How is the world doing.
         if (STATUS.containsMatchIn(t)) return ChatReply(status(lang, w), ChatAction.Converse, source = SOURCE)
 
@@ -327,6 +332,52 @@ object LocalChat {
             return Decree.Create(form, m.groupValues[6].trim().ifEmpty { "the world" }, "")
         }
         return null
+    }
+
+    private val CREATIONS = Regex("\\b(creations?|invent(ed|ions?)?|imagin\\w*|free will|citizen-conceived|naisip|naimbento|inimbento|likha ng mga tao|gawa ng mga tao|sariling gawa|bagong gawa|bagong naisip|traditions?|tradisyon|guilds?)\\b")
+
+    private val OWN_IDEAS = Regex("\\b(naisip|free will|citizen-conceived|their (own )?(creations?|inventions?|ideas?)|nila)\\b")
+
+    fun creations(lang: Lang, w: LiveWorld): String {
+        val f = w.creations
+        if (f == null) return when (lang) {
+            Lang.EN -> "The people have not yet raised anything of their own design, Creator. Their first idea will come when they gather and dream."
+            Lang.TL -> "Wala pang naitatayo ang mga tao mula sa sarili nilang disenyo, Lumikha. Darating ang una nilang ideya kapag sila'y nagtipon at nangarap."
+            Lang.TAGLISH -> "Wala pa silang sariling creation, Creator. Pero darating din yan pag nag-gather at nag-dream sila!"
+        }
+        val latest = f.latest.joinToString("; ")
+        val rising = f.underway.joinToString("; ")
+        val culture = f.culture.joinToString("; ")
+        val ai = f.latestAi.joinToString("; ")
+        return when (lang) {
+            Lang.EN -> buildString {
+                append("Of their own free will the people have raised ${f.standing} creation${if (f.standing == 1) "" else "s"}")
+                if (f.terrainShaped > 0) append(" and shaped the land ${f.terrainShaped} time${if (f.terrainShaped == 1) "" else "s"}")
+                append(". ")
+                if (latest.isNotEmpty()) append("Newest: $latest. ")
+                if (rising.isNotEmpty()) append("Rising now: $rising. ")
+                if (culture.isNotEmpty()) append("They have also invented $culture. ")
+                if (ai.isNotEmpty()) append("Lately their imagination brought: $ai.")
+            }.trim()
+            Lang.TL -> buildString {
+                append("Sa sariling kalooban, nakapagtayo ang mga tao ng ${f.standing} likha")
+                if (f.terrainShaped > 0) append(" at ${f.terrainShaped} beses na hinubog ang lupa")
+                append(". ")
+                if (latest.isNotEmpty()) append("Pinakabago: $latest. ")
+                if (rising.isNotEmpty()) append("Itinatayo ngayon: $rising. ")
+                if (culture.isNotEmpty()) append("Nag-imbento rin sila ng $culture. ")
+                if (ai.isNotEmpty()) append("Kamakailan ay naisip nila: $ai.")
+            }.trim()
+            Lang.TAGLISH -> buildString {
+                append("Grabe, Creator! ${f.standing} creations na ang ginawa ng mga tao on their own")
+                if (f.terrainShaped > 0) append(", plus ${f.terrainShaped} terraforming projects")
+                append(". ")
+                if (latest.isNotEmpty()) append("Pinakabago: $latest. ")
+                if (rising.isNotEmpty()) append("Ginagawa pa: $rising. ")
+                if (culture.isNotEmpty()) append("May bago rin silang $culture. ")
+                if (ai.isNotEmpty()) append("Bagong naisip nila: $ai.")
+            }.trim()
+        }
     }
 
     fun status(lang: Lang, w: LiveWorld): String {
