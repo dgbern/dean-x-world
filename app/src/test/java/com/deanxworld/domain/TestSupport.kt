@@ -54,6 +54,18 @@ class InMemoryWorldRepository : WorldRepository {
     override suspend fun notableElders(limit: Int) = elders.sortedByDescending { it.level }.take(limit)
     override suspend fun elderCount() = elders.size
     override suspend fun elder(id: Long) = elders.firstOrNull { it.id == id }
+
+    // Phase 6B: frontier rows and cached papers, as Room keeps them.
+    val papers = HashMap<String, Pair<String, String>>()
+    override suspend fun frontierNode(id: String): com.deanxworld.domain.model.FrontierRecord? {
+        val f = snapshot?.frontier ?: return null
+        val r = (f.open + f.recent + f.changed).firstOrNull { it.id == id } ?: return null
+        return papers[id]?.let { (p, src) -> r.copy(paper = p, paperSource = src) } ?: r
+    }
+    override suspend fun saveFrontierPaper(id: String, paper: String, source: String) { papers[id] = paper to source }
+    override suspend fun setFrontierFocus(tags: Set<String>) {
+        snapshot = snapshot?.let { it.copy(world = it.world.copy(frontierFocusTags = tags)) }
+    }
 }
 
 /** Phase 2 helpers. */

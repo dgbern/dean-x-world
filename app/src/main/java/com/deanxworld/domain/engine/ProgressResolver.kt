@@ -9,7 +9,7 @@ import com.deanxworld.domain.model.TechStatus
 
 /** A citizen works at full rate on their own discipline or as the tech's specialist; others help at half. */
 internal fun isSpecialistFor(c: MCitizen, p: MProject): Boolean =
-    c.roleId == p.base.requiredRoleId || c.roleId == specialistOf(p)
+    c.roleId == p.base.requiredRoleId || c.roleId == p.specialist
 
 /** The synthesized specialist that works at full rate on a project, if any. */
 internal fun specialistOf(p: MProject): String? = when (p.base.kind) {

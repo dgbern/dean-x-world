@@ -36,6 +36,8 @@ internal class MCitizen(val base: Citizen) {
 
 internal class MProject(val base: Project) {
     val id get() = base.id
+    /** Phase 6B: looked up once (kind and tech never change), not once per citizen in every allocation. */
+    val specialist: String? by lazy(LazyThreadSafetyMode.NONE) { specialistOf(this) }
     var status = base.status
     var workDone = base.workDone
     var completedAt = base.completedAtWorldMs
@@ -139,6 +141,8 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
     var speedBp = 10_000
     var throttleBp = 10_000
     var gridStrained = false
+    /** Phase 6B: the strain seen at the last review, so GRID_STRAINED is said once per new shortage. */
+    var strainAtLastReview: Boolean? = null
 
     /** Constant between events: recomputed once per engine step, so split advances stay identical. */
     fun refreshModifiers() {

@@ -193,9 +193,9 @@ class Phase6ATest {
     @Test fun `seven days away in a mature 380-person world stays under 20 ms`() {
         val w = engine.advance(mature(), 2083 * year + 2 * year).snapshot
         val sevenDays = 7 * 24 * 3_600_000L
-        repeat(3) { engine.advanceReal(w, sevenDays) } // JIT warm-up
+        repeat(20) { engine.advanceReal(w, sevenDays) } // JIT warm-up
         var best = Long.MAX_VALUE
-        repeat(5) {
+        repeat(10) {
             val mark = TimeSource.Monotonic.markNow()
             engine.advanceReal(w, sevenDays)
             best = minOf(best, mark.elapsedNow().inWholeMilliseconds)

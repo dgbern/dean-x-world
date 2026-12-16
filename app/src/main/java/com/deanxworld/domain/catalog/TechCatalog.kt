@@ -33,7 +33,7 @@ object TechCatalog {
     }
 
     /** Phase 5 eras' last cost, the base for frontier nodes. */
-    const val FRONTIER_BASE_COST = ERA5
+    const val FRONTIER_BASE_COST = ERA3
 
     private val baseNodes: List<TechNode.Core> = listOf(
         // Era 0 — Primordial

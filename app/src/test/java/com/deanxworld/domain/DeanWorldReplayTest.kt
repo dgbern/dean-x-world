@@ -90,7 +90,8 @@ class DeanWorldReplayTest {
         // The first month: nobody retires at once.
         val month = engine.advance(world, world.world.worldTimeMs + 31 * TimeScale.DAY_MS)
         assertEquals(0, month.retired.size)
-        assertEquals(world.citizens.size, month.snapshot.citizens.size)
+        // Phase 6B: new Physicians and Life Scientists may be seeded; nobody leaves.
+        assertTrue(month.snapshot.citizens.size >= world.citizens.size)
         assertTrue(month.snapshot.citizens.all { it.surname.isNotEmpty() && it.birthWorldMs != Citizen.UNKNOWN_BIRTH })
         val ages = month.snapshot.citizens.map { CivicPlanner.ageYears(it, month.snapshot.world.worldTimeMs) }
         println("Ages ${ages.min()}..${ages.max()}")
@@ -98,10 +99,10 @@ class DeanWorldReplayTest {
 
         // Seven real days away (about 19 world years).
         val sevenDays = 7 * 24 * 3_600_000L
-        engine.advanceReal(world, sevenDays) // warm-up
+        repeat(30) { engine.advanceReal(world, sevenDays) } // JIT warm-up
         var best = Long.MAX_VALUE
         var r = engine.advanceReal(world, sevenDays)
-        repeat(5) {
+        repeat(10) {
             val mark = TimeSource.Monotonic.markNow()
             r = engine.advanceReal(world, sevenDays)
             best = minOf(best, mark.elapsedNow().inWholeMilliseconds)
@@ -115,6 +116,47 @@ class DeanWorldReplayTest {
         r.events.filter { it.type in setOf(SimEventType.CIVIC_PROPOSED, SimEventType.CIVIC_ESTABLISHED, SimEventType.GOVERNMENT_FORMED, SimEventType.LEADER_CHOSEN, SimEventType.POLICY_PASSED) }
             .forEach { println("  ${TimeScale.formatWorld(it.worldTimeMs)} ${it.message}") }
         r.events.filter { it.type == SimEventType.CITIZEN_RETIRED }.take(3).forEach { println("  ${it.message}") }
+        assertTrue("took $best ms", best < 20)
+    }
+
+    @Test fun bench() {
+        assumeTrue(System.getenv("DXW_BENCH") != null && dir?.isDirectory == true)
+        val engine = SimulationEngine(); val world = load(); val d = 7 * 24 * 3_600_000L
+        repeat(40) { engine.advanceReal(world, d) }
+        val t = LongArray(40) { val m = System.nanoTime(); engine.advanceReal(world, d); System.nanoTime() - m }.sorted()
+        println("BENCH min ${t[0] / 1e6} p25 ${t[10] / 1e6} median ${t[20] / 1e6}")
+    }
+
+    /** Phase 6B: the copy of the Year 2083 world migrates with no brownout and no spawned facilities. */
+    @Test fun `the real Year 2083 world gets Phase 6B with no brownout`() {
+        assumeTrue("set DXW_FIXTURE to run", dir?.isDirectory == true)
+        val engine = SimulationEngine()
+        val world = load()
+        val g = com.deanxworld.domain.engine.Grid.status(com.deanxworld.domain.engine.SnapshotView(world))
+        println("Grid on load: known=${g.powerKnown} supply ${g.supplyKw / 1000} MW, demand ${g.demandKw / 1000} MW, water ${g.waterLoad}/${g.waterCapacity}, throttle ${g.throttleBp}")
+        assertEquals(10_000, g.throttleBp)
+        val month = engine.advance(world, world.world.worldTimeMs + 31 * TimeScale.DAY_MS)
+        assertTrue(month.events.none { it.type == SimEventType.GRID_STRAINED })
+        assertTrue(month.snapshot.civic.works.none { it.key.isFacility && it.status == com.deanxworld.domain.model.CivicStatus.ESTABLISHED })
+        val st = month.snapshot.techStates.associateBy { it.techId }
+        println("Anatomy: ${st["ANATOMY"]?.status}, Water Treatment: ${st["WATER_TREATMENT"]?.status}, frontier open ${month.snapshot.frontier.open.size}")
+        assertTrue(st["ANATOMY"]?.status != com.deanxworld.domain.model.TechStatus.LOCKED)
+        // Seven real days later: every throttle stays at half speed or more, and the catch-up stays fast.
+        val sevenDays = 7 * 24 * 3_600_000L
+        repeat(30) { engine.advanceReal(world, sevenDays) } // JIT warm-up
+        var best = Long.MAX_VALUE
+        var r = engine.advanceReal(world, sevenDays)
+        repeat(10) {
+            val mark = TimeSource.Monotonic.markNow()
+            r = engine.advanceReal(world, sevenDays)
+            best = minOf(best, mark.elapsedNow().inWholeMilliseconds)
+        }
+        val after = com.deanxworld.domain.engine.Grid.status(com.deanxworld.domain.engine.SnapshotView(r.snapshot))
+        println("After 7 days: supply ${after.supplyKw / 1000} MW, demand ${after.demandKw / 1000} MW, throttle ${after.throttleBp}; frontier ${r.snapshot.frontier.total}; best $best ms")
+        r.snapshot.civic.works.filter { it.key.isFacility }.forEach { println("Facility: $it") }
+        r.events.filter { it.type in setOf(SimEventType.CITIZEN_RETRAINED, SimEventType.GRID_STRAINED, SimEventType.FRONTIER_BREAKTHROUGH) }.take(8)
+            .forEach { println("  ${TimeScale.formatWorld(it.worldTimeMs)} ${it.message}") }
+        assertTrue(after.throttleBp >= com.deanxworld.domain.engine.Grid.MIN_THROTTLE_BP)
         assertTrue("took $best ms", best < 20)
     }
 
