@@ -12,6 +12,7 @@ import com.deanxworld.data.db.MIGRATION_4_5
 import com.deanxworld.data.db.MIGRATION_5_6
 import com.deanxworld.data.db.MIGRATION_6_7
 import com.deanxworld.data.db.MIGRATION_7_8
+import com.deanxworld.data.db.MIGRATION_8_9
 import com.deanxworld.data.repository.ChatRepositoryImpl
 import com.deanxworld.data.repository.CommandRepositoryImpl
 import com.deanxworld.data.repository.WorldRepositoryImpl
@@ -104,7 +105,7 @@ class Migration7To8Test {
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
         try {
             runBlocking {
                 val repo = WorldRepositoryImpl(db)

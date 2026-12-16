@@ -96,6 +96,7 @@ fun MainScreen(
     loadElders: suspend (Int, Int) -> List<com.deanxworld.domain.model.Elder> = { _, _ -> emptyList() },
     countElders: suspend () -> Int = { 0 },
     frontier: com.deanxworld.ui.tech.FrontierUi = com.deanxworld.ui.tech.FrontierUi(),
+    expandBulletin: suspend (com.deanxworld.domain.usecase.CultureView.Bulletin) -> com.deanxworld.domain.usecase.BulletinUseCase.Article? = { null },
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.WORLD) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
@@ -158,7 +159,7 @@ fun MainScreen(
                         Tab.CIVIC -> CivicTab(snapshot, loadElders, countElders)
                         Tab.PROJECTS -> ProjectsTab(snapshot, state.commands, state.preferences, onOpenWork, onForgetPreference)
                         Tab.TECH -> TechTreeTab(snapshot, frontier)
-                        Tab.CHRONICLE -> ChronicleTab(state.events)
+                        Tab.CHRONICLE -> ChronicleTab(state.events, snapshot, expandBulletin)
                     }
                 }
                 state.digest?.let { DigestCard(it, onDismissDigest, Modifier.align(Alignment.TopCenter).padding(12.dp)) }

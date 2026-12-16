@@ -21,6 +21,17 @@ data class WorldState(
     val citizenIdHigh: Long = 0,
     /** Phase 6B: frontier disciplines the Creator asked the people to favour (FrontierDiscipline names). */
     val frontierFocusTags: Set<String> = emptySet(),
+    /** Phase 7: the festival under way (or the last one), until when it lasts, and why it was held. */
+    val festivalName: String = "",
+    val festivalKind: String = "",
+    val festivalUntilWorldMs: Long = 0,
+    /** Phase 7: remodel motifs and park flora palettes brought home by expeditions (names / indices). */
+    val unlockedMotifs: Set<String> = emptySet(),
+    val floraPalettes: Set<Int> = emptySet(),
+    /** Phase 7: rare minerals from an expedition speed research until then (still under the 3x cap). */
+    val mineralBoostUntilWorldMs: Long = 0,
+    /** Phase 7: when the last expedition set out (0 = never). */
+    val lastExpeditionWorldMs: Long = 0,
 )
 
 data class Role(
@@ -252,6 +263,8 @@ enum class SimEventType {
     CIVIC_PROPOSED, CIVIC_ESTABLISHED, GOVERNMENT_FORMED, GOVERNMENT_REFORMED, LEADER_CHOSEN, POLICY_PASSED, CITIZEN_RETIRED,
     // Phase 6B
     CITIZEN_RETRAINED, GRID_STRAINED, FRONTIER_OPENED, FRONTIER_BREAKTHROUGH,
+    // Phase 7
+    FESTIVAL, EXPEDITION_DEPARTED, EXPEDITION_RETURNED,
 }
 
 enum class NeedReason { SPECIALIST_ABSENT, PROTOTYPE_FAILURE, PARENT_OF, DEBUG }
@@ -308,7 +321,36 @@ data class WorldSnapshot(
     val civic: CivicState = CivicState(),
     /** Phase 6B: the bounded view of the research frontier. */
     val frontier: FrontierState = FrontierState(),
+    /** Phase 7: expeditions, newest last (bounded: the repository keeps the last [Expedition.KEEP]). */
+    val expeditions: List<Expedition> = emptyList(),
 )
+
+// ---- Phase 7: expeditions ----
+
+/** Phase 7: the full article behind one bulletin (written once, by Gemini or the offline template). */
+data class BulletinArticle(val periodKey: String, val title: String, val content: String, val source: String)
+
+enum class ExpeditionKind(val label: String) { SEA("Sea"), AIR("Air") }
+enum class ExpeditionStatus { UNDERWAY, RETURNED }
+enum class ExpeditionPayoff(val label: String) { FLORA("New flora"), MINERALS("Rare minerals"), MOTIF("A new architectural style") }
+
+/** A peaceful voyage beyond the map's edge, sent by the government (DESIGN.md §12.F). */
+data class Expedition(
+    val id: Long,
+    val kind: ExpeditionKind,
+    val name: String,
+    val leader: String,
+    val departedAtWorldMs: Long,
+    val returnsAtWorldMs: Long,
+    val status: ExpeditionStatus = ExpeditionStatus.UNDERWAY,
+    val destination: String,
+    val finding: String? = null,
+    val payoff: ExpeditionPayoff? = null,
+    /** Motif name, flora palette index, or boost length in days, depending on [payoff]. */
+    val payoffKey: String? = null,
+) {
+    companion object { const val KEEP = 40 }
+}
 
 // ---- Phase 6A: civic life ----
 
@@ -332,7 +374,7 @@ data class Government(
 )
 
 /** Districts and civic buildings that emerge when the people are ready (DESIGN.md §10). */
-enum class CivicKey(val label: String, val isDistrict: Boolean, val isFacility: Boolean = false) {
+enum class CivicKey(val label: String, val isDistrict: Boolean, val isFacility: Boolean = false, val isTransport: Boolean = false) {
     GRAND_LIBRARY("Grand Library", false),
     PORT_TOWN("Port Town", true),
     TECH_DISTRICT("Tech & University District", true),
@@ -347,6 +389,14 @@ enum class CivicKey(val label: String, val isDistrict: Boolean, val isFacility: 
     TEACHING_HOSPITAL("Teaching Hospital", false, true),
     ISLAND_AI("The Island's Own AI", false, true),
     CLOUD_ARCHIVE("Digitized Cloud Archive", false, true),
+    // Phase 7: transport, harbor and airport, proposed by TransportPlanner (same storage, own stream)
+    CART_TRACKS("Cart Tracks between the Towns", false, isTransport = true),
+    STONE_ROADS("Stone Roads between the Towns", false, isTransport = true),
+    HIGHWAYS("Paved Highways", false, isTransport = true),
+    TRAMWAY("Electric Tram Line", false, isTransport = true),
+    WOODEN_DOCK("Wooden Dock", false, isTransport = true),
+    SEAPORT("Concrete Pier & Seaport", false, isTransport = true),
+    AIRPORT("Airport", false, isTransport = true),
 }
 
 enum class CivicStatus { BUILDING, ESTABLISHED }
@@ -465,9 +515,17 @@ data class DivinePreference(
 )
 
 /** Phase 5.2: the look a remodeled building takes on the island. */
-enum class Motif(val label: String) {
+enum class Motif(val label: String, val fromExpedition: Boolean = false) {
     PALACE("Palace"), GRAND_HALL("Grand Hall"), SPIRE("Spire"), ZEN_PAVILION("Zen Pavilion"),
     CITADEL("Citadel"), MODERN_GLASS("Modern Glass"),
+    // Phase 7: styles the people only learn by seeing them abroad, on an expedition.
+    CORAL_STONE("Coral Stone", true), SKY_TERRACE("Sky Terrace", true), TIDE_DOME("Tide Dome", true);
+
+    companion object {
+        val base = entries.filter { !it.fromExpedition }
+        /** The motifs a world can build: the six it always knew, plus those its expeditions brought home. */
+        fun available(unlocked: Set<String>) = entries.filter { !it.fromExpedition || it.name in unlocked }
+    }
 }
 
 enum class RemodelStatus { ACTIVE, DONE }

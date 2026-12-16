@@ -60,6 +60,7 @@ class AppContainer(context: Context) {
     val revise = ReviseUseCase(session)
     val chat = com.deanxworld.domain.usecase.ChatUseCase(session, issueCommand, revise)
     val frontier = com.deanxworld.domain.usecase.FrontierPaperUseCase(session)
+    val bulletins = com.deanxworld.domain.usecase.BulletinUseCase(session)
 
     /** Write any finished works that are due. Never blocks the caller; failures fall back locally. */
     fun generateArtifactsInBackground() {

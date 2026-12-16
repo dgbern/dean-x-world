@@ -29,14 +29,16 @@ internal class UtilityPlanner(private val config: EngineConfig) {
     /** Grid short: say so once, and put power plants ahead of everything else the builders do. */
     private fun strain(s: SimState) {
         val g = Grid.status(s)
-        val was = s.strainAtLastReview ?: s.gridStrained.also { s.strainAtLastReview = it }
-        s.strainAtLastReview = g.strained
-        if (g.strained && !was) {
-            val what = if (g.powerShort) "power demand (${g.demandKw / 1_000} MW) outruns supply (${g.supplyKw / 1_000} MW)"
+        // Phase 7: the alert follows the calm-weather grid, so a wet or windy month never raises or clears it.
+        val was = s.strainAtLastReview ?: g.calmStrained.also { s.strainAtLastReview = it }
+        s.strainAtLastReview = g.calmStrained
+        if (g.calmStrained && !was) {
+            val what = if (g.calmPowerShort) "power demand (${g.demandKw / 1_000} MW) outruns supply (${(g.supplyKw - g.weatherKw) / 1_000} MW in calm weather)"
             else "cooling and process water (${g.waterLoad} m³/day) outruns capacity (${g.waterCapacity} m³/day)"
-            s.log(SimEventType.GRID_STRAINED, null, "The grid is strained: $what. Research slows to ${g.throttleBp / 100}% while Electrical and Systems Engineers expand capacity")
+            val pace = if (g.throttleBp < 10_000) "Research slows to ${g.throttleBp / 100}%" else "For now the weather keeps research at full speed"
+            s.log(SimEventType.GRID_STRAINED, null, "The grid is strained: $what. $pace while Electrical and Systems Engineers expand capacity")
         }
-        if (!g.strained) return
+        if (!g.strained && !g.calmStrained) return
         for (key in GENERATION + CivicKey.WATER_PLANT) {
             val w = s.works[key] ?: continue
             if (w.status != CivicStatus.BUILDING) continue

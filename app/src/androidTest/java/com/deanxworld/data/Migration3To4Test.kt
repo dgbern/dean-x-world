@@ -74,7 +74,7 @@ class Migration3To4Test {
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, com.deanxworld.data.db.MIGRATION_4_5, com.deanxworld.data.db.MIGRATION_5_6, com.deanxworld.data.db.MIGRATION_6_7, com.deanxworld.data.db.MIGRATION_7_8).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, com.deanxworld.data.db.MIGRATION_4_5, com.deanxworld.data.db.MIGRATION_5_6, com.deanxworld.data.db.MIGRATION_6_7, com.deanxworld.data.db.MIGRATION_7_8, com.deanxworld.data.db.MIGRATION_8_9).build()
         try {
             val repo = WorldRepositoryImpl(db)
             val commands = CommandRepositoryImpl(db)
@@ -103,7 +103,8 @@ class Migration3To4Test {
             assertEquals(TechCatalog.nodes.size, reloaded.techStates.size)
             val electricity = reloaded.techStates.single { it.techId == "ELECTRICITY" }.status
             assertTrue(electricity == TechStatus.RESEARCHING || electricity == TechStatus.AVAILABLE)
-            assertNotNull(reloaded.projects.firstOrNull { it.techId == "ELECTRICITY" })
+            // Phase 7 adds more one-step techs (boats, carts), so the first project may be any of them.
+            assertNotNull(reloaded.projects.firstOrNull { it.techId != null })
         } finally {
             db.close()
         }

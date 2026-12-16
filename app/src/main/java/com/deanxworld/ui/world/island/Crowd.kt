@@ -289,6 +289,23 @@ class RoamContext(val town: Town) {
         return l[(u * l.size).toInt().coerceIn(0, l.lastIndex)]
     }
 
+    // ---- Phase 7: festivals and rain ----
+
+    /** The festival under way (set from the snapshot by the World tab), or null. */
+    @Volatile var festival: String? = null
+    /** It rained in the last few days: Builders and Engineers walk out to check bridges and drains. */
+    @Volatile var afterRain: Boolean = false
+
+    private val plazas: List<Spot> = town.grounds.filter { it.kind == GroundKind.PLAZA }.map {
+        Spot((it.x0 + it.x1 + 1) * TILE_PX / 2f, (it.y0 + it.y1 + 1) * TILE_PX / 2f, Beat.CIVIC, "the plaza")
+    }.filter { walk.reachable(it.x, it.y) }
+    private val checks: List<Spot> = town.structures.filter { it.kind == Kind.BRIDGE || it.kind == Kind.DAM || it.kind == Kind.WATER_PLANT || it.kind == Kind.PIER }
+        .map { Spot(it.x.toFloat(), it.y + 2f, Beat.BUILD, it.title, Activity.LOOK) }
+        .filter { walk.reachable(it.x, it.y) }
+
+    fun festivalSpot(u: Float): Spot? = plazas.takeIf { it.isNotEmpty() }?.let { it[(u * it.size).toInt().coerceIn(0, it.lastIndex)] }
+    fun inspectSpot(u: Float): Spot? = checks.takeIf { it.isNotEmpty() }?.let { it[(u * it.size).toInt().coerceIn(0, it.lastIndex)] }
+
     fun pick(beat: Beat, u: Float): Spot? {
         if (beat == Beat.LIBRARY && cloud) return null // they read from the cloud where they work
         val l = spots[beat] ?: (if (beat == Beat.LIBRARY) spots[Beat.STUDY] else null) ?: spots.values.firstOrNull { it.isNotEmpty() } ?: return null

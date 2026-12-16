@@ -284,6 +284,20 @@ object GeminiChat {
                 if (v.elderCount > 0) put("hallOfElders", JSONObject().put("count", v.elderCount).put("notable", JSONArray(v.elders)))
             })
         }
+        put("availableMotifs", JSONArray(w.motifs.map { it.name }))
+        w.culture?.let { v ->
+            put("culture", JSONObject().apply {
+                if (v.transport.isNotEmpty()) put("transport", JSONArray(v.transport))
+                if (v.transportTechs.isNotEmpty()) put("transportKnown", JSONArray(v.transportTechs))
+                v.weather?.let { put("weather", it) }
+                v.festival?.let { put("festival", it) }
+                v.expeditionUnderway?.let { put("expeditionUnderway", it) }
+                if (v.expeditionsReturned.isNotEmpty()) put("expeditionsReturned", JSONArray(v.expeditionsReturned))
+                if (v.newMotifs.isNotEmpty()) put("stylesFromAbroad", JSONArray(v.newMotifs))
+                if (v.parkFlora.isNotEmpty()) put("parkFlora", JSONArray(v.parkFlora))
+                if (v.mineralBoost) put("rareMinerals", "speeding research")
+            })
+        }
         w.systems?.let { v ->
             put("systems", JSONObject().apply {
                 v.power?.let { put("power", it) }
@@ -311,7 +325,7 @@ Talk with the Creator naturally, like a wise, warm friend: 1-3 short sentences. 
 Reply in the Creator's language: English, Filipino/Tagalog, or Taglish (mixed), matching their mix. Call them "Creator" (or "Lumikha" in Tagalog).
 Choose actionType:
 - CONVERSE: questions, status, brainstorming, small talk, or a short clarifying question when the wish is genuinely unclear. No project starts.
-- REMODEL: rebuild an existing building in a motif. targetBuilding = its key from buildings; motif = PALACE, GRAND_HALL, SPIRE, ZEN_PAVILION, CITADEL or MODERN_GLASS. "The sanctuary" alone means key SANCTUARY (the Prophet's Sanctuary); a landmark only when named. If the motif or building is unclear, CONVERSE and ask.
+- REMODEL: rebuild an existing building in a motif. targetBuilding = its key from buildings; motif = one of availableMotifs (styles not listed there are unknown to the people: CONVERSE and say so). "The sanctuary" alone means key SANCTUARY (the Prophet's Sanctuary); a landmark only when named. If the motif or building is unclear, CONVERSE and ask.
 - BEAUTIFY: improve the whole island/world/town, no single building, only when the Creator clearly means everywhere.
 - BUILD: a new structure (structure = short name).
 - RESEARCH: the people study an in-world field (techId = an id from researchableTechs). Only for those techs.
@@ -381,8 +395,8 @@ The Prophet's Sanctuary is yours; the government sits in its own seat (civic.sea
                 val b = w.buildings.firstOrNull { it.key.equals(key, true) }
                     ?: key?.let { com.deanxworld.domain.prophet.LocalChat.buildingIn(it, w.buildings) }
                     ?: com.deanxworld.domain.prophet.LocalChat.buildingIn(r.text, w.buildings)
-                val m = opt("motif")?.let { s -> com.deanxworld.domain.model.Motif.entries.firstOrNull { it.name.equals(s.replace(' ', '_'), true) } }
-                    ?: com.deanxworld.domain.prophet.LocalChat.motifIn(r.text)
+                val m = (opt("motif")?.let { s -> com.deanxworld.domain.model.Motif.entries.firstOrNull { it.name.equals(s.replace(' ', '_'), true) } }
+                    ?: com.deanxworld.domain.prophet.LocalChat.motifIn(r.text))?.takeIf { it in w.motifs }
                 if (b == null || m == null || b.remodeling != null) com.deanxworld.domain.prophet.ChatAction.Converse
                 else com.deanxworld.domain.prophet.ChatAction.Remodel(b.key, b.name, m, opt("projectTitle")?.take(80))
             }

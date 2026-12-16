@@ -48,6 +48,10 @@ object LocalChat {
         Motif.SPIRE to listOf("spire", "tower", "tore", "tall", "matayog", "matangkad", "needle", "cathedral"),
         Motif.GRAND_HALL to listOf("grand hall", "great hall", "hall", "bulwagan", "colonnade", "forum", "basilica"),
         Motif.PALACE to listOf("palace", "palasyo", "palacio", "royal", "regal", "majestic", "marangya", "mansion", "maharlika"),
+        // Phase 7: styles an expedition can bring home
+        Motif.CORAL_STONE to listOf("coral stone", "coral", "korales", "seashell"),
+        Motif.SKY_TERRACE to listOf("sky terrace", "terrace", "terraced", "hanging garden", "terasa"),
+        Motif.TIDE_DOME to listOf("tide dome", "dome", "domed", "simboryo", "kupula"),
     )
 
     fun motifIn(text: String): Motif? {
@@ -104,11 +108,18 @@ object LocalChat {
         val building = buildingIn(t, w.buildings) ?: if (Regex("\\b(it|ito|iyan|yan|yun|iyon)\\b").containsMatchIn(t)) lastBuilding(request) else null
         val motif = motifIn(t)
         val remodelVerb = REMODEL_VERBS.containsMatchIn(t) || Regex("\\b(look like|parang|katulad|into)\\b").containsMatchIn(t)
+        if (motif != null && motif !in w.motifs && (building != null || remodelVerb)) {
+            val opts = w.motifs.joinToString(", ") { it.label }
+            return say(lang,
+                "The people have never seen a ${motif.label.lowercase()}, Creator. Perhaps an expedition will bring one home; for now they know $opts.",
+                "Hindi pa nakakakita ang mga tao ng ${motif.label.lowercase()}, Lumikha. Baka maiuwi ito ng isang ekspedisyon; sa ngayon, alam nila ang $opts.",
+                "Wala pang ${motif.label} style ang mga tao, Creator. Baka maiuwi ng isang expedition! For now: $opts.")
+        }
         if (building != null && motif != null && (remodelVerb || t.split(" ").size <= 6)) {
             return remodel(lang, building, motif, w)
         }
         if (building != null && remodelVerb && motif == null && !isQuestion(t)) {
-            val opts = Motif.entries.joinToString(", ") { it.label }
+            val opts = w.motifs.joinToString(", ") { it.label }
             return say(lang,
                 "Gladly, Creator. How shall ${building.name} look when the Builders are done? A $opts?",
                 "Masusunod, Lumikha. Anong anyo ang gusto mo para sa ${building.name}? $opts?",

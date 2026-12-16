@@ -194,6 +194,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun expandPaper(id: String): com.deanxworld.domain.usecase.FrontierPaperUseCase.Paper? =
         runCatching { container.frontier.expand(id) }.getOrNull()
 
+    /** Phase 7: a bulletin's full article, on the Creator's tap only (cached once written by Gemini). */
+    suspend fun expandBulletin(b: com.deanxworld.domain.usecase.CultureView.Bulletin): com.deanxworld.domain.usecase.BulletinUseCase.Article? =
+        runCatching { container.bulletins.expand(b) }.getOrNull()
+
     fun revise(commandId: Long, critique: String) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.Default) { container.revise(commandId, critique) }

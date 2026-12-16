@@ -63,6 +63,9 @@ class InMemoryWorldRepository : WorldRepository {
         return papers[id]?.let { (p, src) -> r.copy(paper = p, paperSource = src) } ?: r
     }
     override suspend fun saveFrontierPaper(id: String, paper: String, source: String) { papers[id] = paper to source }
+    val articles = HashMap<String, com.deanxworld.domain.model.BulletinArticle>()
+    override suspend fun bulletinArticle(periodKey: String) = articles[periodKey]
+    override suspend fun saveBulletinArticle(a: com.deanxworld.domain.model.BulletinArticle, realMs: Long) { articles[a.periodKey] = a }
     override suspend fun setFrontierFocus(tags: Set<String>) {
         snapshot = snapshot?.let { it.copy(world = it.world.copy(frontierFocusTags = tags)) }
     }

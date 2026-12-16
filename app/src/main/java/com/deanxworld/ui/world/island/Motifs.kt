@@ -49,6 +49,9 @@ object Motifs {
         Motif.ZEN_PAVILION -> pavilion(tier)
         Motif.CITADEL -> citadel(tier)
         Motif.MODERN_GLASS -> glass(tier, v)
+        Motif.CORAL_STONE -> coral(tier)
+        Motif.SKY_TERRACE -> terrace(tier)
+        Motif.TIDE_DOME -> tideDome(tier)
     }
 
     /** Marble body with arched, lit windows, gold trim, wings with small domes, a great central dome and pennants. */
@@ -233,6 +236,71 @@ object Motifs {
         tower(cx - 5, cx + 4, 2, v + 3)
         c.rect(cx - 1, 0, cx, 1, 'c')
         c.rect(cx - 2, h - 6, cx + 1, h - 3, 'c') // lobby
+        return c.sprite()
+    }
+
+    // ---- Phase 7: styles brought home by expeditions ----
+
+    /** Pale coral-stone walls with rounded pink crenels, shell-arched lit doors and a sea-blue band. */
+    private fun coral(t: Int): Sprite {
+        val w = 26 + 4 * t
+        val h = 24 + 3 * t
+        val c = Canvas(w, h)
+        val cx = w / 2
+        c.rect(0, h - 2, w - 1, h - 1, 'n')
+        val top = h - 14 - t
+        c.rect(1, top, w - 2, h - 3, 'p')
+        for (x in 1 until w - 1 step 4) { c.rect(x, top - 2, x + 1, top - 1, 'i'); c.dot(x, top - 3, 'i') }
+        c.rect(1, top + 2, w - 2, top + 2, 'C')
+        for (x in 3 until w - 3 step 5) { c.rect(x, h - 8, x + 1, h - 4, 'g'); c.dot(x, h - 9, 'i'); c.dot(x + 1, h - 9, 'i') }
+        // Central rounded tower.
+        val tw = 4 + t
+        c.rect(cx - tw, top - 6 - t, cx + tw - 1, top, 'n')
+        c.rect(cx - 1, top - 4 - t, cx, top - 2, 'g')
+        c.dome(cx, top - 7 - t, tw, 'i', 'e')
+        if (t >= 2) c.pennant(cx, maxOf(0, top - 13 - 2 * t), 'C')
+        return c.sprite()
+    }
+
+    /** Stepped terraces, each edged with gardens, lit glass on every level, and a sky deck on top. */
+    private fun terrace(t: Int): Sprite {
+        val levels = 3 + t
+        val w = 26 + 3 * t
+        val h = 10 + levels * 6
+        val c = Canvas(w, h)
+        c.rect(0, h - 2, w - 1, h - 1, 'M')
+        var base = h - 3
+        var x0 = 1
+        var x1 = w - 2
+        for (i in 0 until levels) {
+            c.rect(x0, base - 4, x1, base, 'm')
+            for (x in x0 + 1 until x1 step 2) c.dot(x, base - 2, if ((x + i) % 3 == 0) 'g' else 'v')
+            c.rect(x0, base - 5, x1, base - 5, 'l')
+            for (x in x0 until x1 step 3) c.dot(x, base - 6, 'L')
+            base -= 6
+            x0 += 2
+            x1 -= if (i % 2 == 0) 3 else 1
+        }
+        c.rect(x0, base - 1, x1, base, 'c')
+        c.rect((x0 + x1) / 2, maxOf(0, base - 4), (x0 + x1) / 2, base - 1, 'm')
+        return c.sprite()
+    }
+
+    /** A low, wide teal dome on white arches that open to the sea, with a lit oculus. */
+    private fun tideDome(t: Int): Sprite {
+        val r = 9 + 2 * t
+        val w = 2 * r + 6
+        val h = r + 12
+        val c = Canvas(w, h)
+        val cx = w / 2
+        c.rect(0, h - 2, w - 1, h - 1, 'X')
+        c.rect(2, h - 8, w - 3, h - 3, 'p')
+        for (x in 4 until w - 4 step 4) { c.rect(x, h - 6, x + 1, h - 3, 'g'); c.dot(x, h - 7, 'G') }
+        c.rect(1, h - 9, w - 2, h - 9, 'C')
+        c.dome(cx, h - 10, r, 'C', 'x')
+        for (dy in 2 until r step 3) c.dot(cx - 1, h - 10 - dy, 'c')
+        c.rect(cx - 1, h - 11 - r, cx, h - 10 - r, 'g')
+        if (t >= 3) c.rect(cx - r, h - 10, cx + r - 1, h - 10, 'o')
         return c.sprite()
     }
 }

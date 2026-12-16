@@ -41,6 +41,14 @@ data class WorldStateEntity(
     val citizenIdHigh: Long = 0,
     // v8: comma-separated FrontierDiscipline names the Creator asked the people to favour
     val frontierFocusTags: String = "",
+    // v9: festivals, expedition finds
+    val festivalName: String = "",
+    val festivalKind: String = "",
+    val festivalUntilWorldMs: Long = 0,
+    val unlockedMotifs: String = "",
+    val floraPalettes: String = "",
+    val mineralBoostUntilWorldMs: Long = 0,
+    val lastExpeditionWorldMs: Long = 0,
 )
 
 @Entity(tableName = "role")
@@ -306,6 +314,32 @@ data class FrontierNodeEntity(
     val abstract: String?,
     val paper: String?,
     val paperSource: String?,
+)
+
+/** Phase 7 (v9): a peaceful expedition beyond the map's edge. */
+@Entity(tableName = "expedition")
+data class ExpeditionEntity(
+    @PrimaryKey val id: Long,
+    val kind: String,
+    val name: String,
+    val leader: String,
+    val departedAtWorldMs: Long,
+    val returnsAtWorldMs: Long,
+    val status: String,
+    val destination: String,
+    val finding: String?,
+    val payoff: String?,
+    val payoffKey: String?,
+)
+
+/** Phase 7 (v9): the full newspaper article for one bulletin, cached forever once written. */
+@Entity(tableName = "bulletin_article")
+data class BulletinArticleEntity(
+    @PrimaryKey val periodKey: String,
+    val title: String,
+    val content: String,
+    val source: String,
+    val createdAtRealMs: Long,
 )
 
 data class PairCount(val pairId: String, val n: Int)

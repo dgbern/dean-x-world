@@ -147,6 +147,26 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
     /** Phase 6B: the strain seen at the last review, so GRID_STRAINED is said once per new shortage. */
     var strainAtLastReview: Boolean? = null
 
+    // ---- Phase 7: culture, expeditions, weather ----
+    var festivalName = baseWorld.festivalName
+    var festivalKind = baseWorld.festivalKind
+    var festivalUntilWorldMs = baseWorld.festivalUntilWorldMs
+    val unlockedMotifs = baseWorld.unlockedMotifs.toMutableSet()
+    val floraPalettes = baseWorld.floraPalettes.toMutableSet()
+    var mineralBoostUntilWorldMs = baseWorld.mineralBoostUntilWorldMs
+    var lastExpeditionWorldMs = baseWorld.lastExpeditionWorldMs
+    val expeditions: MutableList<com.deanxworld.domain.model.Expedition> = snapshot.expeditions.sortedBy { it.id }.toMutableList()
+    var nextExpeditionId: Long = (snapshot.expeditions.maxOfOrNull { it.id } ?: 0L) + 1
+    private var weatherDay = Long.MIN_VALUE
+    private var weatherAvg = WeatherAvg.CALM
+    override fun weather(): WeatherAvg {
+        val day = Weather.gridDay(TimeScale.worldDay(worldTimeMs))
+        if (day != weatherDay) { weatherDay = day; weatherAvg = Weather.rolling(baseWorld.rngSeed, day) }
+        return weatherAvg
+    }
+    override fun mineralBoost() = mineralBoostUntilWorldMs > worldTimeMs
+    val seed get() = baseWorld.rngSeed
+
     /** Constant between events: recomputed once per engine step, so split advances stay identical. */
     fun refreshModifiers() {
         speedBp = Institutions.speedBp(this)
@@ -245,13 +265,18 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
     }
 
     fun log(type: com.deanxworld.domain.model.SimEventType, refId: String?, message: String) {
-        events.add(SimEvent(worldTimeMs = worldTimeMs, type = type, refId = refId, message = message))
+        val e = SimEvent(worldTimeMs = worldTimeMs, type = type, refId = refId, message = message)
+        events.add(e)
+        if (type in FESTIVE) CulturePlanner.onEvent(this, e)
     }
 
     fun toSnapshot(finalWorldTimeMs: Long): WorldSnapshot = WorldSnapshot(
         world = baseWorld.copy(
             worldTimeMs = finalWorldTimeMs, rngState = rng.state, currentEra = currentEra,
             citizenIdHigh = maxOf(citizenIdHigh, citizens.maxOfOrNull { it.id } ?: 0L),
+            festivalName = festivalName, festivalKind = festivalKind, festivalUntilWorldMs = festivalUntilWorldMs,
+            unlockedMotifs = unlockedMotifs.toSet(), floraPalettes = floraPalettes.toSet(),
+            mineralBoostUntilWorldMs = mineralBoostUntilWorldMs, lastExpeditionWorldMs = lastExpeditionWorldMs,
         ),
         roles = roles.toList(),
         citizens = citizens.map { it.toModel() },
@@ -269,10 +294,17 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
             recent = frontierRecent.sortedByDescending { it.unlockedAtWorldMs ?: 0 }.take(RECENT_FRONTIER),
             depths = HashMap(frontierDepths), pairCounts = HashMap(frontierPairCounts), effectPoints = HashMap(effectPointsMap),
         ),
+        expeditions = expeditions.takeLast(com.deanxworld.domain.model.Expedition.KEEP),
     )
 
     companion object {
         const val RECENT_FRONTIER = 5
+        private val FESTIVE = java.util.EnumSet.of(
+            com.deanxworld.domain.model.SimEventType.GOVERNMENT_FORMED, com.deanxworld.domain.model.SimEventType.GOVERNMENT_REFORMED,
+            com.deanxworld.domain.model.SimEventType.LEADER_CHOSEN, com.deanxworld.domain.model.SimEventType.TECH_UNLOCKED,
+            com.deanxworld.domain.model.SimEventType.ERA_ADVANCED, com.deanxworld.domain.model.SimEventType.CIVIC_ESTABLISHED,
+            com.deanxworld.domain.model.SimEventType.EXPEDITION_RETURNED,
+        )
     }
 }
 

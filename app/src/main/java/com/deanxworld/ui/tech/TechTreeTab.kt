@@ -83,10 +83,12 @@ fun TechTreeTab(s: WorldSnapshot, frontier: FrontierUi = FrontierUi()) {
     }
     val status: (String) -> TechStatus = { id -> state[id]?.status ?: TechStatus.LOCKED }
     val branches = remember {
-        val sixB = TechCatalog.medicineIds + TechCatalog.utilityIds
+        val sixB = TechCatalog.medicineIds + TechCatalog.utilityIds + TechCatalog.transportIds + TechCatalog.cultureIds
         TechCatalog.nodes.filter { it.id !in sixB }.groupBy { it.era }.map { (era, l) -> Branch("Era $era · ${TechCatalog.eraName(era)}", l) } +
             Branch("Medicine & Life Sciences", TechCatalog.nodes.filter { it.id in TechCatalog.medicineIds }) +
-            Branch("Utilities & Infrastructure", TechCatalog.nodes.filter { it.id in TechCatalog.utilityIds })
+            Branch("Utilities & Infrastructure", TechCatalog.nodes.filter { it.id in TechCatalog.utilityIds }) +
+            Branch("Transport & Travel", TechCatalog.nodes.filter { it.id in TechCatalog.transportIds }) +
+            Branch("Culture & Weather", TechCatalog.nodes.filter { it.id in TechCatalog.cultureIds })
     }
     val unlocked = TechCatalog.nodes.count { status(it.id) == TechStatus.UNLOCKED }
     val hidden = TechCatalog.nodes.count { !fogVisible(it, status) }

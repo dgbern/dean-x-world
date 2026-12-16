@@ -291,3 +291,40 @@ Same rules as §10: pure Kotlin, level-triggered, no API calls in the loop, noth
 ### F. Storage and checks
 - Room v8 (`MIGRATION_7_8`): `world_state.frontierFocusTags TEXT NOT NULL DEFAULT ''` and the `frontier_tech_node` table. Nothing else changes.
 - Checks: `Phase6BTest` (JVM), `DeanWorldReplayTest` on the Year 2083 export (no brownout, catch-up < 20 ms), `Migration7To8Test` and a frontier-paper PDF test on the device. 7-day catch-up: about 5 ms on the JVM for the 2083 world and ~80 ms on the phone.
+
+## 12. Phase 7: Emergent Transport, Seaport, Airport, Weather, Festivals, Newspapers and Expeditions
+
+Same rules as §10 and §11: pure Kotlin, level-triggered, no API calls in the loop or catch-up, nothing spawned on migration, terrain stays the `rngSeed`'s, and no existing town, road, bridge or landmark moves. Everything that moves (vehicles, ships, aircraft, rain, fireworks) lives only in the UI layer.
+
+### A. Latent discovery and the transport tree
+- 14 new core nodes (80 in all), grouped in the Tech Tree as *Transport & Travel* (`TechCatalog.transportIds`) and *Culture & Weather* (`cultureIds`): Cartwrights → Stone Roads → Electric Trams / Motor Vehicles; Boatbuilding → Navigation → Maritime Engineering; Gliders → Powered Flight → Aviation; Newspapers, Radio, Meteorology, Wind & Solar.
+- Prerequisites only, no era ceiling: a mature world sees the entry nodes (Cartwrights, Boatbuilding, Gliders, Newspapers, Meteorology, Wind & Solar) as one-step hypotheses at the next review, and deeper nodes wait for their own parents. Modes emerge in any order: trams need electric motors, not cars; a harbor needs no aircraft. Phase 7 nodes are core nodes, so they come before the open-ended frontier (§11.D) without extra weighting; `frontierFocusTags` still steer the frontier once the core is done.
+- Real trial and error: first attempts at Gliders and Powered Flight are capped at 45% and 60% (`TrialResolver.PIONEER_CAP_BP`), so early gliders usually fail to lift; every novel transport prototype keeps the 7% failure floor.
+
+### B. Works and the island (`TransportPlanner`, `TownPlanner.transport`)
+- Transport works are `CivicKey`s with `isTransport`: Cart Tracks, Stone Roads, Highways, Tramway, Wooden Dock, Seaport, Airport. Each is gated on its tech and on what exists (tracks need ≥ 2 towns; the dock needs Port Town; the seaport needs the dock; the airport needs Aviation, ≥ 150 people and a town). At most two are under way; they are AUTONOMOUS CONSTRUCTION projects titled `Civic: …`, so they take no research slot.
+- `TownPlanner.transport()` runs after every other step. Links form a minimum spanning tree over the Sanctuary, the established towns and the airport, crossing rivers on new link bridges; they are not added to the old road list, so walkers' routes are unchanged. Wild forest makes way; nothing else does.
+- The pier grows from Port Town's existing harbor over the shallows toward deep water (5 tiles of planks, 9 of concrete with a crane). The airport takes the best 26×8 open area at least 18 tiles from the heart, avoiding every standing building, road and river; up to 30% may be hill or shallows, which Builders level only when the Airport project is built (`AirportSite.leveled`). Runway, control tower, hangar and apron rise as the project progresses.
+
+### C. Moving traffic (UI only: `island/Traffic.kt`, `TransportDraw.kt`)
+- Pools are fixed and capped: ≤ 18 road vehicles (≤ 3 trams), ≤ 6 ships, ≤ 3 aircraft. Carts, carriages, cars, buses and trams follow the link polylines; sailboats, barges and ferries dock at the pier and sail out past the map edge; aircraft park, taxi, roll, climb above the clouds, cruise and land. Headlights glow at night. Tapping one shows its type, route and the tech (and era) it came from.
+- No vehicle state is in the simulation, and nothing is saved.
+
+### D. Weather and the grid (`engine/Weather.kt`)
+- Weather is a pure function of (seed, day): Clear, Rain or Windy in two-day spells with seasonal odds. The grid uses only a 30-day rolling average that is constant within a review period (`Weather.forGrid`), so split advances stay identical and the MW figures never flap.
+- Weather only adds supply: rain lifts the dam by ≤ 15%; Wind & Solar gives 20 MW with a guaranteed 60% floor plus ≤ 40% more from wind and sun. `GRID_STRAINED` is judged on calm-weather supply (`GridStatus.calmStrained`), so good weather can hide a shortage from the throttle but never raises or clears an alert.
+- On screen: pooled rain (140 streaks) and wind (24) particles; after rain, Builders, Engineers and Architects walk out to inspect bridges, drains and the dam.
+
+### E. Festivals and the press (`CulturePlanner`, `CultureView`, `BulletinUseCase`)
+- Once the people have Gatherings, genuine milestones hold a three-day festival: first flight, a new government, a new era, a major breakthrough, a work's opening, an election, a homecoming, and Founding Day each year. A smaller festival never interrupts a greater one. Citizens gather in the plazas; at night there are pooled fireworks (with Chemistry) or lanterns.
+- With Newspapers or Radio, the Chronicle gets a **News** filter: one issue per 30 days, composed deterministically from that period's events by local templates (no API calls). Tapping an issue offers *Read full article (Gemini)*: one Flash-Lite call through the §9 research path, cached permanently in `bulletin_article`; offline it shows an honest local edition that is not cached. Copy and multi-page PDF use the §9 viewer.
+
+### F. Expeditions and their payoffs (`ExpeditionPlanner`)
+- With a government, an operational dock or seaport plus Navigation, or an airport plus Aviation, the government may send one expedition at a time (two-year cooldown, about one review in three): sea voyages last 150–300 days, flights 40–100. Randomness is hashed from (seed, day), so catch-up is deterministic.
+- Homecomings log to the Chronicle and grant one bounded payoff: a new park flora palette (5 in all), rare minerals (+20% research for 720 days, still under the 3× institutions cap), or a new architectural motif (Coral Stone, Sky Terrace, Tide Dome) that joins the six `REMODEL` motifs without changing existing remodels. Expeditions keep the last 40.
+
+### G. The Prophet, storage and checks
+- The Live World Snapshot gains an optional `culture` object (transport, weather, festival, expeditions, new motifs, flora, mineral boost) and `availableMotifs`. A `REMODEL` to a style the people don't know becomes `CONVERSE`, and the local Prophet explains that an expedition might bring it home. All older intents parse unchanged.
+- Room v9 (`MIGRATION_8_9`): seven `world_state` columns with safe defaults, plus the `expedition` and `bulletin_article` tables. Nothing else changes.
+- Frame budget: the island's unchanging buildings are composited once into a `StaticLayer` bitmap when the town changes. Crowds, lit windows and road tiles go out as batched `drawPoints` (`PixelBatch`). A full Phase 7 frame (390 people, every work, rain, fireworks, at night) costs 1.8 ms p50 / 2.0 ms p95 on the phone's UI thread (`IslandFrameTimeTest`), down from about 20 ms before batching.
+- Checks: `Phase7Test` and `Phase7IslandTest` (JVM); `Migration8To9Test` and `IslandFrameTimeTest` on the device. 7-day catch-up: 6 ms on the JVM for a full Phase 7 world, 10 ms for the replayed real world, and ~88 ms on the phone (debug build; it was 81–91 ms before Phase 7).

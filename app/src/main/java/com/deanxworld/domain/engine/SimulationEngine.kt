@@ -34,6 +34,9 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
     private val civic = CivicPlanner(config)
     private val utilities = UtilityPlanner(config)
     private val frontier = FrontierPlanner()
+    private val transport = TransportPlanner(config)
+    private val expeditions = ExpeditionPlanner()
+    private val culture = CulturePlanner(config)
 
     fun advance(snapshot: WorldSnapshot, targetWorldMs: Long, trialOverride: TrialOverride? = null): AdvanceResult {
         val s = SimState(snapshot)
@@ -63,6 +66,9 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
                 synthesis.review(s)
                 civic.review(s)
                 utilities.review(s)
+                transport.review(s)
+                expeditions.review(s)
+                culture.review(s)
                 frontier.review(s)
             }
             steps++

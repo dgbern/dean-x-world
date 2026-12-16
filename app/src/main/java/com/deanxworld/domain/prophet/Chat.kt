@@ -42,6 +42,23 @@ data class LiveWorld(
     val civic: CivicFacts? = null,
     /** Phase 6B: grid, medicine, AI/cloud and a bounded frontier summary; only what the people have discovered. */
     val systems: SystemsFacts? = null,
+    /** Phase 7: transport, weather, festivals and expeditions; null until any exists. */
+    val culture: CultureFacts? = null,
+    /** Phase 7: the remodel styles this world knows (the six, plus any an expedition brought home). */
+    val motifs: List<com.deanxworld.domain.model.Motif> = com.deanxworld.domain.model.Motif.base,
+)
+
+/** Phase 7: the island's travel and culture, compact for the Prophet. */
+data class CultureFacts(
+    val transport: List<String> = emptyList(),
+    val transportTechs: List<String> = emptyList(),
+    val weather: String? = null,
+    val festival: String? = null,
+    val expeditionUnderway: String? = null,
+    val expeditionsReturned: List<String> = emptyList(),
+    val newMotifs: List<String> = emptyList(),
+    val parkFlora: List<String> = emptyList(),
+    val mineralBoost: Boolean = false,
 )
 
 /** Phase 6B: the island's systems, compact for the Prophet. Every field is null until discovered. */

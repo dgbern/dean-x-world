@@ -38,6 +38,7 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
                     lessons = db.civicDao().lessons().map { it.toDomain() },
                 ),
                 frontier = loadFrontier(),
+                expeditions = db.expeditionDao().recent(com.deanxworld.domain.model.Expedition.KEEP).map { it.toDomain() },
             )
         }
         cache = loaded
@@ -112,6 +113,8 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
             db.civicDao().deleteLessons()
             db.elderDao().deleteAll()
             db.frontierDao().deleteAll()
+            db.expeditionDao().deleteAll()
+            db.bulletinDao().deleteAll()
             db.projectDao().deleteAll()
             db.citizenDao().deleteAll()
             db.techDao().deleteAll()
@@ -142,11 +145,26 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
             r.toEntity()?.let { e -> if (e.paper == null) db.frontierDao().byId(e.id)?.let { old -> e.copy(paper = old.paper, paperSource = old.paperSource) } ?: e else e }
         }
         if (rows.isNotEmpty()) db.frontierDao().upsertAll(rows)
+        // Phase 7: a handful of rows at most; only those this advance could have changed.
+        val prev = cache?.expeditions
+        val exp = if (prev == null) snapshot.expeditions else snapshot.expeditions.filter { it !in prev }
+        if (exp.isNotEmpty()) {
+            db.expeditionDao().upsertAll(exp.map { it.toEntity() })
+            db.expeditionDao().pruneTo(com.deanxworld.domain.model.Expedition.KEEP)
+        }
         if (newEvents.isNotEmpty()) db.simEventDao().insertAll(newEvents.map { it.toEntity() })
         if (newTrials.isNotEmpty()) db.prototypeTrialDao().insertAll(newTrials.map { it.toEntity() })
         // Phase 3: cap the logs so they never grow without bound.
         if (newEvents.isNotEmpty()) db.simEventDao().pruneTo(EVENT_CAP)
         if (newTrials.isNotEmpty()) db.prototypeTrialDao().pruneTo(TRIAL_CAP)
+    }
+
+    override suspend fun bulletinArticle(periodKey: String) = db.bulletinDao().get(periodKey)?.let {
+        com.deanxworld.domain.model.BulletinArticle(it.periodKey, it.title, it.content, it.source)
+    }
+
+    override suspend fun saveBulletinArticle(a: com.deanxworld.domain.model.BulletinArticle, realMs: Long) {
+        db.bulletinDao().upsert(com.deanxworld.data.db.entity.BulletinArticleEntity(a.periodKey, a.title, a.content, a.source, realMs))
     }
 
     override fun observeRecentEvents(limit: Int): Flow<List<SimEvent>> =

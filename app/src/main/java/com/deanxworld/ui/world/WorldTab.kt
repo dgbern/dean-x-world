@@ -62,7 +62,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private class Built(val town: Town, val baked: Baked, val terrain: ImageBitmap, val ctx: RoamContext)
+private class Built(val town: Town, val baked: Baked, val terrain: ImageBitmap, val ctx: RoamContext, val layer: StaticLayer)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -86,7 +86,8 @@ fun WorldTab(
         value = withContext(Dispatchers.Default) {
             val town = TownPlanner(m, inputs).plan()
             val baked = Bake.of(town)
-            Built(town, baked, Bitmap.createBitmap(baked.px, baked.w, baked.h, Bitmap.Config.ARGB_8888).asImageBitmap(), RoamContext(town))
+            Built(town, baked, Bitmap.createBitmap(baked.px, baked.w, baked.h, Bitmap.Config.ARGB_8888).asImageBitmap(), RoamContext(town),
+                StaticLayer.of(town, baked.w, baked.h, inputs.scale == ScaleStyle.MONUMENTAL))
         }
     }
     val roaming = remember { Roaming() }
@@ -94,7 +95,7 @@ fun WorldTab(
         val b = built ?: return@produceState
         val plans = withContext(Dispatchers.Default) { Crowd.plans(snapshot, b.town) }
         roaming.update(b.ctx, plans)
-        value = IslandScene(b.town, b.baked, b.terrain, b.ctx, plans, inputs.scale == ScaleStyle.MONUMENTAL)
+        value = IslandScene(b.town, b.baked, b.terrain, b.ctx, plans, inputs.scale == ScaleStyle.MONUMENTAL, b.layer)
     }
     val progress = remember(snapshot) {
         snapshot.projects.associate { it.id to if (it.workRequired > 0 && it.workRequired != Long.MAX_VALUE) (it.workDone.toFloat() / it.workRequired).coerceIn(0f, 1f) else 0f }
@@ -102,6 +103,17 @@ fun WorldTab(
     val recentFailure = remember(events, snapshot.world.worldTimeMs) {
         events.any { it.type == SimEventType.PROTOTYPE_FAILED && it.worldTimeMs >= snapshot.world.worldTimeMs - 60 * TimeScale.DAY_MS }
     }
+    // Phase 7: what moves and what the sky does; all UI-side, from the snapshot.
+    val culture = remember(snapshot) { com.deanxworld.domain.usecase.CultureView.scene(snapshot) }
+    val traffic = remember(scene?.town, culture.motorcars) { scene?.town?.let { com.deanxworld.ui.world.island.Traffic(it, culture) } }
+    val day = TimeScale.worldDay(snapshot.world.worldTimeMs)
+    val fx = remember(day, culture.festival, culture.flora, culture.fireworks) {
+        com.deanxworld.ui.world.island.LiveFx(
+            com.deanxworld.domain.engine.Weather.kind(seed, day), com.deanxworld.domain.engine.Weather.rainedRecently(seed, day),
+            culture.festival, culture.fireworks, culture.flora,
+        )
+    }
+    LaunchedEffect(scene?.ctx, fx) { scene?.ctx?.let { it.festival = fx.festival; it.afterRain = fx.rainedRecently } }
     var picked by remember { mutableStateOf<Picked?>(null) }
     var followId by remember { mutableStateOf<Long?>(null) }
     var showLegend by rememberSaveable { mutableStateOf(false) }
@@ -122,6 +134,7 @@ fun WorldTab(
                     if (p !is Picked.Citizen || p.citizenId != followId) followId = null
                 },
                 onUserMove = { followId = null },
+                traffic = traffic, fx = fx,
             )
         }
 
@@ -154,6 +167,7 @@ fun WorldTab(
                     }
                     ThingCardView(card, onOpenWork, onOpenArchive, { picked = null }, mod)
                 }
+                is Picked.Vehicle -> VehicleCard(p.mover, { picked = null }, mod)
             }
         } else {
             Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
@@ -181,6 +195,21 @@ fun WorldTab(
                 )
             }
         }
+    }
+}
+
+/** Phase 7: what a tapped vehicle, ship or aircraft is, where it runs, and which discovery made it. */
+@Composable
+private fun VehicleCard(m: com.deanxworld.ui.world.island.Traffic.Mover, onClose: () -> Unit, modifier: Modifier) {
+    InspectorShell(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(m.type.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClose) { Text("Close") }
+        }
+        Text("Route: ${m.route}", style = MaterialTheme.typography.bodySmall)
+        val tech = com.deanxworld.domain.catalog.TechCatalog.byId[m.type.tech]
+        Text("From ${tech?.name ?: m.type.tech}" + (tech?.let { " (Era ${it.era})" } ?: ""), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

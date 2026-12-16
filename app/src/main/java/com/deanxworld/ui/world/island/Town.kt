@@ -43,6 +43,8 @@ enum class Kind {
     HARBOR, MUSEUM, SEAT,
     // Phase 6B: utilities and medicine.
     DAM, NUCLEAR_PLANT, WATER_PLANT, HOSPITAL, COOLING_UNIT,
+    // Phase 7: transport (pier and runway are drawn in code, like parks).
+    PIER, RUNWAY, CONTROL_TOWER, HANGAR, TRAM_STOP,
     // Infrastructure you can tap.
     BRIDGE,
 }
@@ -102,6 +104,47 @@ data class RemodelLook(
 )
 
 enum class RoadType { DIRT, STONE }
+
+/**
+ * Phase 7: the island's transport, laid out last so nothing older moves. [links] join the towns
+ * (and the airport) as tile paths; [tier] is 0 while the first tracks are still being laid.
+ */
+class TransportLayout(
+    val links: List<Road>,
+    val tier: Int,
+    val linksRising: Boolean,
+    val tram: Boolean,
+    val pier: PierSite?,
+    val airport: AirportSite?,
+)
+
+/** Phase 7: the harbor's pier, pushed out from Port Town's own shoreline over the shallows. */
+class PierSite(
+    /** Pier deck tiles, shore first. */
+    val tiles: IntArray,
+    val concrete: Boolean,
+    val rising: Boolean,
+    val projectId: Long?,
+    /** Where boats tie up (world px). */
+    val berthX: Float, val berthY: Float,
+    /** A shipping lane out to the open sea and off the map (world px, x0 y0 x1 y1 ...). */
+    val lane: FloatArray,
+    /** A loop around the island over deep water, for sailboats (world px). */
+    val ring: FloatArray,
+)
+
+/** Phase 7: the airport, on the best flat land (with any earthworks it needed). Tiles are inclusive. */
+class AirportSite(
+    val x0: Int, val y0: Int, val x1: Int, val y1: Int,
+    /** Runway rows inside the site. */
+    val runwayY0: Int, val runwayY1: Int,
+    /** Tiles the Builders levelled (or filled at the coast) for the runway; none if the land was flat. */
+    val leveled: IntArray,
+    val rising: Boolean,
+    val projectId: Long?,
+    /** The apron, where aircraft park (world px). */
+    val apronX: Float, val apronY: Float,
+)
 
 /** A road from the Sanctuary (index 0) outward, as tile indices (y * w + x). */
 class Road(val tiles: IntArray, val to: String)
@@ -217,6 +260,8 @@ class Town(
     val districtRoad: Map<District, Int>,
     /** Phase 6A: where each civic town stands (tile), by CivicKey. */
     val zones: Map<com.deanxworld.domain.model.CivicKey, Pair<Int, Int>> = emptyMap(),
+    /** Phase 7: roads between the towns, the pier and the airport; null until the people build any. */
+    val transport: TransportLayout? = null,
 ) {
     val houses = structures.filter { it.kind.ordinal <= Kind.ECO_TOWER.ordinal }
     val parks = structures.filter { it.kind == Kind.PARK || it.kind == Kind.FOUNTAIN || it.kind == Kind.LANDMARK || it.kind == Kind.STATUE }
@@ -686,6 +731,8 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
         // stood before ever moves; forest trees make way for them.
         anchors = districtAt
         val zones = civicTowns(districtAt.values.toList() + ringAt, topTier, homeKinds, homeNames, heritage)
+        // 10. Phase 7: transport comes last of all, so no town, road or landmark shifts for it.
+        val transport = transport(zones, center)
 
         // Bridges: each run of road over a river becomes one tappable bridge.
         val seenBridge = HashSet<Int>()
@@ -707,8 +754,26 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
                 i = j + 1
             }
         }
+        // Phase 7: town links get bridges of their own wherever they leave the old roads over a river.
+        transport?.links?.forEach { r ->
+            var i = 0
+            while (i < r.tiles.size) {
+                if (map[r.tiles[i] % w, r.tiles[i] / w] != Tile.RIVER) { i++; continue }
+                var j = i
+                while (j + 1 < r.tiles.size && map[r.tiles[j + 1] % w, r.tiles[j + 1] / w] == Tile.RIVER) j++
+                val mid = r.tiles[(i + j) / 2]
+                if (seenBridge.none { abs(it % w - mid % w) + abs(it / w - mid / w) <= 2 } && seenBridge.add(mid)) {
+                    structures += Structure(
+                        Kind.BRIDGE, (mid % w) * TILE_PX + 2, (mid / w) * TILE_PX + 4,
+                        if (transport.tier >= 2) "Stone Road Bridge" else "Cart Bridge",
+                        "Carries the road from ${r.to} across the river",
+                    )
+                }
+                i = j + 1
+            }
+        }
         tagRemodels()
-        return Town(map, inp, roads, roadType, woodenBridges, structures.sortedBy { it.y }, grounds, wires.toFloatArray(), conduits, districtAt, districtRoad, zones)
+        return Town(map, inp, roads, roadType, woodenBridges, structures.sortedBy { it.y }, grounds, wires.toFloatArray(), conduits, districtAt, districtRoad, zones, transport)
     }
 
     private fun houses() = structures.filter { it.kind.ordinal <= Kind.ECO_TOWER.ordinal }
@@ -740,6 +805,7 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
                         ?.let { k++ }
                 }
             }
+            if (wk.key.isTransport) continue // Phase 7: laid out afterwards, in transport()
             if (wk.key.isFacility) { facility(wk, rising)?.let { zones[wk.key] = it }; continue }
             when (wk.key) {
                 com.deanxworld.domain.model.CivicKey.GRAND_LIBRARY -> {} // evolves the Knowledge Archive in place
@@ -1026,6 +1092,219 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
         val (x, y) = best ?: return
         if (bestD > 60) return
         structures += Structure(Kind.WATERWHEEL, x * TILE_PX + 2, (y + 1) * TILE_PX, "Waterwheel", "From Mechanics (Era 2)")
+    }
+
+    // ---- Phase 7: transport ----
+
+    private fun transport(zones: Map<com.deanxworld.domain.model.CivicKey, Pair<Int, Int>>, center: Pair<Int, Int>): TransportLayout? {
+        val civic = inp.civic
+        val keys = com.deanxworld.domain.usecase.CultureView.TRANSPORT
+        if (keys.none { civic.work(it) != null }) return null
+        fun est(k: com.deanxworld.domain.model.CivicKey) = civic.established(k)
+        fun rising(k: com.deanxworld.domain.model.CivicKey) = civic.work(k)?.established == false
+        val firstNew = structures.size
+        val airport = civic.work(com.deanxworld.domain.model.CivicKey.AIRPORT)?.let { airportSite(it, zones) }
+        val pier = pierSite()
+        val tier = when {
+            est(com.deanxworld.domain.model.CivicKey.HIGHWAYS) -> 3
+            est(com.deanxworld.domain.model.CivicKey.STONE_ROADS) -> 2
+            est(com.deanxworld.domain.model.CivicKey.CART_TRACKS) -> 1
+            else -> 0
+        }
+        val linksRising = keys.take(4).any { rising(it) }
+        val links = ArrayList<Road>()
+        if (tier > 0 || linksRising) {
+            // Nodes: the Sanctuary, every town, and the airport's terminal; joined by a minimum spanning tree.
+            val nodes = ArrayList<Pair<String, Pair<Int, Int>>>()
+            nodes += "the Sanctuary" to center
+            for (k in com.deanxworld.domain.engine.TransportPlanner.TOWNS) zones[k]?.let { z -> if (civic.established(k)) nodes += (civic.work(k)?.name ?: k.label) to z }
+            airport?.takeIf { !it.rising }?.let { a -> nodes += "the Airport" to ((a.apronX / TILE_PX).toInt() to (a.apronY / TILE_PX).toInt() + 1) }
+            val inTree = BooleanArray(nodes.size).also { it[0] = true }
+            repeat(nodes.size - 1) {
+                var best: Pair<Int, Int>? = null
+                var bestD = Int.MAX_VALUE
+                for (i in nodes.indices) if (inTree[i]) for (j in nodes.indices) if (!inTree[j]) {
+                    val d = abs(nodes[i].second.first - nodes[j].second.first) + abs(nodes[i].second.second - nodes[j].second.second)
+                    if (d < bestD) { bestD = d; best = i to j }
+                }
+                val (i, j) = best ?: return@repeat
+                inTree[j] = true
+                val a = nodes[i].second
+                val b = nodes[j].second
+                val path = route(a.second * w + a.first, b.second * w + b.first, CIVIC_RIVER_COST) ?: return@repeat
+                links += Road(path, "${nodes[i].first} ↔ ${nodes[j].first}")
+            }
+            for (l in links) for (t in l.tiles) roadTile[t] = true
+            // Tram stops at the towns the line serves.
+            if (est(com.deanxworld.domain.model.CivicKey.TRAMWAY)) {
+                for ((name, at) in nodes.drop(1).take(6)) {
+                    put(Kind.TRAM_STOP, at.first + 2, at.second + 2, 1, 1, "Tram stop", "Electric trams to $name and beyond", maxR = 4)
+                }
+            }
+        }
+        // Forest trees make way for the new roads, pier and airport.
+        val keep = structures.filterIndexed { i, st ->
+            i >= firstNew || st.kind != Kind.TREE || st.title != "Forest" ||
+                (st.x / TILE_PX).let { tx -> (st.y / TILE_PX).let { ty -> !map.inside(tx, ty) || (!used[ty * w + tx] && !roadTile[ty * w + tx]) } }
+        }
+        structures.clear(); structures.addAll(keep)
+        return TransportLayout(links, tier, linksRising, est(com.deanxworld.domain.model.CivicKey.TRAMWAY), pier, airport)
+    }
+
+    /** The pier grows out of Port Town's harbor over the shallows, toward the deepest nearby water. */
+    private fun pierSite(): PierSite? {
+        val civic = inp.civic
+        val dock = civic.work(com.deanxworld.domain.model.CivicKey.WOODEN_DOCK)
+        val port = civic.work(com.deanxworld.domain.model.CivicKey.SEAPORT)
+        val work = port ?: dock ?: return null
+        val concrete = port?.established == true
+        val rising = !(dock?.established == true || concrete)
+        val harbor = structures.firstOrNull { it.kind == Kind.HARBOR } ?: return null
+        val hx = harbor.x / TILE_PX
+        val hy = harbor.y / TILE_PX - 1
+        // The first water tile and the direction that reaches deep water soonest.
+        val dirs = listOf(0 to 1, 1 to 0, -1 to 0, 0 to -1)
+        var best: Triple<Int, Int, Pair<Int, Int>>? = null
+        var bestScore = Int.MAX_VALUE
+        for (r in 0..6) for (dy in -r..r) for (dx in -r..r) {
+            if (max(abs(dx), abs(dy)) != r) continue
+            val sx = hx + dx
+            val sy = hy + dy
+            if (map[sx, sy] != Tile.SHALLOW) continue
+            for (d in dirs) {
+                if (!map[sx - d.first, sy - d.second].isLand) continue
+                var n = 0
+                while (n < 14 && map[sx + d.first * n, sy + d.second * n] == Tile.SHALLOW) n++
+                if (map[sx + d.first * n, sy + d.second * n] != Tile.DEEP) continue
+                val score = r * 3 + n
+                if (score < bestScore) { bestScore = score; best = Triple(sx, sy, d) }
+            }
+        }
+        val (sx, sy, d) = best ?: return null
+        val len = if (concrete) 9 else 5
+        val tiles = IntArray(len) { i -> (sy + d.second * i) * w + (sx + d.first * i) }
+        val ex = sx + d.first * (len - 1)
+        val ey = sy + d.second * (len - 1)
+        val berthX = (ex + d.second) * TILE_PX + 2f
+        val berthY = (ey + d.first) * TILE_PX + 2f
+        // Lane: straight out to sea, bending away from any land, until off the map.
+        val lane = ArrayList<Float>()
+        lane += berthX; lane += berthY
+        var lx = berthX / TILE_PX
+        var ly = berthY / TILE_PX
+        var ang = atan2(d.second.toDouble(), d.first.toDouble())
+        for (step in 0 until 40) {
+            var moved = false
+            for (turn in listOf(0.0, 0.5, -0.5, 1.0, -1.0)) {
+                val nx = lx + 4 * cos(ang + turn).toFloat()
+                val ny = ly + 4 * sin(ang + turn).toFloat()
+                if (map[nx.toInt(), ny.toInt()].isWater && map[nx.toInt(), ny.toInt()] != Tile.RIVER) {
+                    lx = nx; ly = ny; ang += turn * 0.5; moved = true; break
+                }
+            }
+            if (!moved) break
+            lane += lx * TILE_PX; lane += ly * TILE_PX
+            if (!map.inside(lx.toInt(), ly.toInt())) break
+        }
+        // Ring: deep water a few tiles beyond the coast, all the way round.
+        val ring = ArrayList<Float>()
+        for (deg in 0 until 360 step 12) {
+            val a = Math.toRadians(deg.toDouble())
+            var rr = 10
+            var lastLand = 0
+            while (rr < 140) {
+                val x = cx + (rr * cos(a)).toInt()
+                val y = cy + (rr * 1.2 * sin(a)).toInt()
+                if (!map.inside(x, y)) break
+                if (map[x, y].isLand) lastLand = rr
+                rr++
+            }
+            val rd = (lastLand + 9).toDouble()
+            val x = (cx + rd * cos(a)).toFloat().coerceIn(2f, w - 3f)
+            val y = (cy + rd * 1.2 * sin(a)).toFloat().coerceIn(2f, h - 3f)
+            ring += x * TILE_PX; ring += y * TILE_PX
+        }
+        val mid = tiles[len / 2]
+        structures += Structure(
+            Kind.PIER, (mid % w) * TILE_PX + 2, (mid / w) * TILE_PX + 4,
+            if (concrete) "Concrete Pier & Seaport" else "Wooden Dock",
+            if (concrete) "Cranes, ferries and cargo barges for Port Town" else "Fishing boats and sailboats tie up at Port Town",
+            projectId = work.projectId, scaffold = rising, civicKey = work.key.name,
+        )
+        return PierSite(tiles, concrete, rising, work.projectId, berthX, berthY, lane.toFloatArray(), ring.toFloatArray())
+    }
+
+    /**
+     * The airport takes the flattest open land big enough for a runway. If none is, the Builders
+     * level a stretch (filling hills or shallows along the coast), but never a tile any town, road
+     * or landmark stands on. Only laid out once the people decide to build it.
+     */
+    private fun airportSite(wk: CivicTown.Work, zones: Map<com.deanxworld.domain.model.CivicKey, Pair<Int, Int>>): AirportSite? {
+        val rw = 26
+        val rh = 8
+        var best: Pair<Int, Int>? = null
+        var bestScore = Float.MAX_VALUE
+        var bestFill = 0
+        val towns = zones.values.toList().ifEmpty { listOf(cx to cy) }
+        // Every building already standing keeps its ground, including ones placed without reserving tiles
+        // (homes, trees, towers): the runway never runs through them.
+        val standing = BooleanArray(w * h)
+        val monumental = inp.scale == com.deanxworld.domain.model.ScaleStyle.MONUMENTAL
+        for (st in structures) {
+            if (st.kind == Kind.TREE && st.title == "Forest") continue // wild forest is cleared for it
+            val sp = SpriteFor.of(st, monumental, 0)
+            val sw = sp?.w ?: TILE_PX
+            val sh = sp?.h ?: TILE_PX
+            val tx0 = (st.x - sw / 2) / TILE_PX - 1
+            val tx1 = (st.x + sw / 2) / TILE_PX + 1
+            val ty0 = (st.y - sh) / TILE_PX - 1
+            val ty1 = st.y / TILE_PX + 1
+            for (ty in ty0..ty1) for (tx in tx0..tx1) if (map.inside(tx, ty)) standing[ty * w + tx] = true
+        }
+        for (y in 4 until h - rh - 4 step 2) for (x in 4 until w - rw - 4 step 2) {
+            var fill = 0
+            var ok = true
+            loop@ for (yy in y until y + rh) for (xx in x until x + rw) {
+                val i = yy * w + xx
+                if (used[i] || roadTile[i] || standing[i]) { ok = false; break@loop }
+                when (map[xx, yy]) {
+                    Tile.GRASS, Tile.SAND, Tile.FOREST -> {}
+                    Tile.HILL, Tile.SHALLOW -> fill++
+                    else -> { ok = false; break@loop }
+                }
+            }
+            if (!ok || fill > rw * rh * 3 / 10) continue
+            val near = towns.minOf { abs(it.first - (x + rw / 2)) + abs(it.second - (y + rh / 2)) }
+            val fromHeart = abs(cx - (x + rw / 2)) + abs(cy - (y + rh / 2))
+            if (fromHeart < 18) continue
+            val score = fill * 6f + near
+            if (score < bestScore) { bestScore = score; best = x to y; bestFill = fill }
+        }
+        val (x, y) = best ?: return null
+        val leveled = ArrayList<Int>()
+        for (yy in y until y + rh) for (xx in x until x + rw) {
+            val t = map[xx, yy]
+            if (t == Tile.HILL || t == Tile.SHALLOW) leveled += yy * w + xx
+        }
+        occupy(x, y, rw, rh)
+        val rising = !wk.established
+        val runwayY0 = y + 1
+        val runwayY1 = y + 3
+        structures += Structure(
+            Kind.RUNWAY, (x + rw / 2) * TILE_PX, (runwayY1 + 1) * TILE_PX, "Runway",
+            if (bestFill > 0) "Builders levelled $bestFill tiles of ground for it" else "Laid on the island's flattest open land",
+            projectId = wk.projectId, scaffold = rising, civicKey = wk.key.name,
+        )
+        structures += Structure(
+            Kind.CONTROL_TOWER, (x + 4) * TILE_PX, (y + rh) * TILE_PX, "Control Tower", "Air traffic control for the island",
+            projectId = wk.projectId, scaffold = rising, civicKey = wk.key.name,
+        )
+        structures += Structure(
+            Kind.HANGAR, (x + 12) * TILE_PX, (y + rh) * TILE_PX, "Hangar", "Engineers keep the aircraft flying here",
+            projectId = wk.projectId, scaffold = rising, civicKey = wk.key.name,
+        )
+        return AirportSite(x, y, x + rw - 1, y + rh - 1, runwayY0, runwayY1, leveled.toIntArray(), rising, wk.projectId,
+            (x + 20) * TILE_PX.toFloat(), (y + 6) * TILE_PX.toFloat())
     }
 
     companion object {

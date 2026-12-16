@@ -30,6 +30,9 @@ interface WorldRepository {
     suspend fun saveFrontierPaper(id: String, paper: String, source: String) {}
     /** Phase 6B: the Creator's frontier focus (FrontierDiscipline names); empty clears it. */
     suspend fun setFrontierFocus(tags: Set<String>) {}
+    /** Phase 7: the cached full article for one newspaper bulletin, if one was ever written. */
+    suspend fun bulletinArticle(periodKey: String): com.deanxworld.domain.model.BulletinArticle? = null
+    suspend fun saveBulletinArticle(a: com.deanxworld.domain.model.BulletinArticle, realMs: Long) {}
 
     /** Deletes everything, then saves [snapshot]. */
     suspend fun replaceWorld(snapshot: WorldSnapshot, newEvents: List<SimEvent>)

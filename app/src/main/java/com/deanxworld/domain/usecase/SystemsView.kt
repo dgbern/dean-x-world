@@ -30,6 +30,8 @@ object SystemsView {
         val ai: String?, val archive: String?,
         val frontierTotal: Int, val frontierByDiscipline: List<Pair<String, Int>>,
         val activeHypothesis: String?, val recent: List<String>, val focus: List<String>,
+        /** Phase 7: what this month's weather adds to supply (never negative). */
+        val weatherMw: Int = 0,
     )
 
     fun telemetry(s: WorldSnapshot): Telemetry {
@@ -57,6 +59,7 @@ object SystemsView {
             activeHypothesis = active?.let { FrontierCatalog.node(it.id)?.name },
             recent = s.frontier.recent.take(5).mapNotNull { FrontierCatalog.node(it.id)?.name },
             focus = s.world.frontierFocusTags.mapNotNull { n -> FrontierDiscipline.entries.firstOrNull { it.name == n }?.label },
+            weatherMw = (g.weatherKw / 1_000).toInt(),
         )
     }
 
@@ -70,6 +73,7 @@ object SystemsView {
         if (!t.powerKnown && !t.waterKnown && !t.medicalKnown && t.frontierTotal == 0 && s.frontier.open.isEmpty()) return null
         return SystemsFacts(
             power = if (t.powerKnown) "Supply ${t.supplyMw} MW vs demand ${t.demandMw} MW" +
+                (if (t.weatherMw > 0) " (weather adds ${t.weatherMw} MW)" else "") +
                 if (t.throttlePct < 100) " (strained: research at ${t.throttlePct}%)" else " (ok)" else null,
             water = if (t.waterKnown) "Water/cooling load ${t.waterLoad} of ${t.waterCapacity} m³/day" else null,
             compute = if (t.computeKnown) "Data Center compute load ${t.computeLoadPct}%" else null,

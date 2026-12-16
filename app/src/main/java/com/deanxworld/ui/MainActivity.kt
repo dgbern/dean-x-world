@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
                     loadElders = viewModel::elders,
                     countElders = viewModel::elderCount,
                     frontier = com.deanxworld.ui.tech.FrontierUi(viewModel::frontierPage, viewModel::expandPaper),
+                    expandBulletin = viewModel::expandBulletin,
                     debugContent = { modifier ->
                         val debug by debugViewModel.uiState.collectAsStateWithLifecycle()
                         DebugScreen(

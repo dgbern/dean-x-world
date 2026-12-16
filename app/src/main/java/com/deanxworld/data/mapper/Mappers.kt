@@ -29,11 +29,27 @@ fun WorldStateEntity.toDomain() = WorldState(
     worldTimeMs, lastRealTimeMs, timeScale, rngSeed, rngState, currentEra, populationCap,
     lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs, citizenIdHigh,
     frontierFocusTags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+    festivalName, festivalKind, festivalUntilWorldMs,
+    unlockedMotifs.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+    floraPalettes.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet(),
+    mineralBoostUntilWorldMs, lastExpeditionWorldMs,
 )
 fun WorldState.toEntity() = WorldStateEntity(
     1, worldTimeMs, lastRealTimeMs, timeScale, rngSeed, rngState, currentEra, populationCap,
     lastCatchUpRealMs, lastCatchUpWorldMs, lastCatchUpDurationMs, lastDigestWorldMs, citizenIdHigh,
     frontierFocusTags.sorted().joinToString(","),
+    festivalName, festivalKind, festivalUntilWorldMs,
+    unlockedMotifs.sorted().joinToString(","), floraPalettes.sorted().joinToString(","),
+    mineralBoostUntilWorldMs, lastExpeditionWorldMs,
+)
+
+fun com.deanxworld.data.db.entity.ExpeditionEntity.toDomain() = com.deanxworld.domain.model.Expedition(
+    id, com.deanxworld.domain.model.ExpeditionKind.valueOf(kind), name, leader, departedAtWorldMs, returnsAtWorldMs,
+    com.deanxworld.domain.model.ExpeditionStatus.valueOf(status), destination, finding,
+    payoff?.let { p -> com.deanxworld.domain.model.ExpeditionPayoff.entries.firstOrNull { it.name == p } }, payoffKey,
+)
+fun com.deanxworld.domain.model.Expedition.toEntity() = com.deanxworld.data.db.entity.ExpeditionEntity(
+    id, kind.name, name, leader, departedAtWorldMs, returnsAtWorldMs, status.name, destination, finding, payoff?.name, payoffKey,
 )
 
 fun RoleEntity.toDomain() = Role(id, name, tier, parentRoleAId, parentRoleBId, createdAtWorldMs)

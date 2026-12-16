@@ -69,6 +69,8 @@ import kotlin.math.sin
 class SpriteAtlas {
     private val cache = IdentityHashMap<Sprite, ImageBitmap>()
     private val windowCache = IdentityHashMap<Sprite, IntArray>()
+    /** Phase 7: batched pixels for crowds, windows and roads. */
+    val batch = PixelBatch()
     fun of(s: Sprite): ImageBitmap = cache.getOrPut(s) { Bitmap.createBitmap(s.px, s.w, s.h, Bitmap.Config.ARGB_8888).asImageBitmap() }
     /** Window pixels (pale yellow) as x, y pairs: they light up at night. */
     fun windows(s: Sprite): IntArray = windowCache.getOrPut(s) {
@@ -83,6 +85,8 @@ class SpriteAtlas {
 sealed interface Picked {
     data class Citizen(val citizenId: Long) : Picked
     data class Thing(val structure: Structure) : Picked
+    /** Phase 7: a vehicle, ship or aircraft (UI only). */
+    data class Vehicle(val mover: com.deanxworld.ui.world.island.Traffic.Mover) : Picked
 }
 
 /** Everything drawn per frame, prepared off the main thread whenever the world changes. */
@@ -93,6 +97,8 @@ class IslandScene(
     val ctx: RoamContext,
     val plans: List<CitizenPlan>,
     val monumental: Boolean,
+    /** Phase 7: the town's unchanging buildings, pre-composited (null draws every building live). */
+    val layer: StaticLayer? = null,
 ) {
     val shimmerBuckets: List<List<Offset>> = List(4) { b ->
         val out = ArrayList<Offset>()
@@ -114,6 +120,9 @@ class IslandScene(
     val homes: List<Structure> = town.houses
     /** Phase 5.2: remodeled buildings, whose arches and windows glow at night. */
     val remodeled: List<Structure> = town.structures.filter { it.motif != null }
+    /** Phase 7: plazas where festivals gather and fireworks go up (world px, x y pairs). */
+    val festivalSites: FloatArray = town.grounds.filter { it.kind == com.deanxworld.ui.world.island.GroundKind.PLAZA }.take(4)
+        .flatMap { listOf((it.x0 + it.x1 + 1) * TILE_PX / 2f, (it.y0 + it.y1 + 1) * TILE_PX / 2f) }.toFloatArray()
 }
 
 private val WATER = Color(0xFF1F4E8C)
@@ -142,8 +151,13 @@ fun IslandCanvas(
     onPick: (Picked?) -> Unit,
     onUserMove: () -> Unit,
     modifier: Modifier = Modifier,
+    traffic: com.deanxworld.ui.world.island.Traffic? = null,
+    fx: com.deanxworld.ui.world.island.LiveFx? = null,
 ) {
     val atlas = remember { SpriteAtlas() }
+    val sky = remember { com.deanxworld.ui.world.island.SkyFx() }
+    val frameDt = remember { floatArrayOf(0f) }
+    val latestTraffic by rememberUpdatedState(traffic)
     val text = rememberTextMeasurer()
     val clock = remember { mutableFloatStateOf(0f) }
     var scale by remember { mutableFloatStateOf(0f) }
@@ -166,6 +180,8 @@ fun IslandCanvas(
             last = now
             val t = (now - start) / 1_000_000_000f
             roaming.step(dt, t)
+            latestTraffic?.step(dt, t)
+            frameDt[0] = dt.coerceAtMost(0.1f)
             // Day/night: advance at the sim's pace and ease toward each new snapshot.
             val est = shownWorld[0] + (dt.coerceAtMost(0.1f) * 1000f * latestScale).toLong()
             val gap = latestWorld - est
@@ -223,7 +239,8 @@ fun IslandCanvas(
                 ) { tap ->
                     val wx = (tap.x - offset.x) / scale
                     val wy = (tap.y - offset.y) / scale
-                    onPick(pick(scene, roaming, wx, wy, scale))
+                    val v = latestTraffic?.nearest(wx, wy, max(2.5f, 10f / scale))
+                    onPick(if (v != null && roaming.nearest(wx, wy, max(3f, 12f / scale)) == null) Picked.Vehicle(v) else pick(scene, roaming, wx, wy, scale))
                 }
             },
     ) {
@@ -247,31 +264,7 @@ fun IslandCanvas(
         val close = k >= 5f
         val selectedId = (selected as? Picked.Citizen)?.citizenId
 
-        withTransform({ translate(offset.x, offset.y); scale(k, k, Offset.Zero) }) {
-            drawImage(scene.terrain, IntOffset.Zero, IntSize(scene.baked.w, scene.baked.h), IntOffset.Zero, IntSize(scene.baked.w, scene.baked.h), filterQuality = FilterQuality.None)
-            water(scene, t)
-            conduits(scene, t)
-            wires(scene)
-            for (s in scene.town.structures) {
-                if (s.x < vx0 || s.x > vx1 || s.y < vy0 || s.y - 40 > vy1) continue
-                structure(s, scene, atlas, t, progressOf)
-            }
-            scene.town.inputs.beautifyProjectId?.let { beautifyMarkers(scene, progressOf(it)) }
-            smoke(scene, t)
-            if (recentFailure) scene.testStand?.let { failurePuff(it, t) }
-            sky(scene, atlas, t)
-            for (r in roaming.roamers.values) {
-                if (r.x < vx0 || r.x > vx1 || r.y < vy0 || r.y > vy1) continue
-                citizen(r, k, close, atlas, t, r.citizenId == selectedId)
-            }
-            sparks(roaming, t, close, atlas)
-            clouds(t, worldW, worldH, k)
-            if (dusk > 0.01f) drawRect(Color(0xFFFF8A3D).copy(alpha = 0.10f * dusk), Offset.Zero, Size(worldW, worldH))
-            if (night > 0.01f) {
-                drawRect(NIGHT.copy(alpha = 0.48f * night), Offset(-2000f, -2000f), Size(worldW + 4000f, worldH + 4000f))
-                nightLights(scene, atlas, t, night, vx0, vy0, vx1, vy1)
-            }
-        }
+        drawWorld(scene, roaming, atlas, sky, traffic, fx, progressOf, recentFailure, selectedId, t, k, offset, night, dusk, frameDt[0], vx0, vy0, vx1, vy1)
         labels(scene, text, k, offset)
         (selected as? Picked.Thing)?.structure?.let { s ->
             val c = offset + Offset(s.x * k, (s.y + 2) * k)
@@ -280,10 +273,101 @@ fun IslandCanvas(
     }
 }
 
+/**
+ * One frame of the island in world space: terrain, works, people, traffic, sky, night and festivals.
+ * Split out of [IslandCanvas] so an on-device test can time it into an off-screen bitmap.
+ */
+/** Test-only section timing for [drawWorld]; off in the app. */
+internal object FrameProbe {
+    @Volatile var on = false
+    val ns = LongArray(16)
+    val names = listOf("terrain+water", "transportGround", "conduits+wires", "structures", "flora", "traffic", "beautify+smoke", "sky", "citizens", "sparks", "clouds", "aircraft", "weather", "night", "festival")
+}
+
+internal fun DrawScope.drawWorld(
+    scene: IslandScene, roaming: Roaming, atlas: SpriteAtlas, sky: com.deanxworld.ui.world.island.SkyFx,
+    traffic: com.deanxworld.ui.world.island.Traffic?, fx: com.deanxworld.ui.world.island.LiveFx?,
+    progressOf: (Long) -> Float, recentFailure: Boolean, selectedId: Long?,
+    t: Float, k: Float, offset: Offset, night: Float, dusk: Float, dt: Float,
+    vx0: Float, vy0: Float, vx1: Float, vy1: Float,
+) {
+    val worldW = scene.baked.w.toFloat()
+    val worldH = scene.baked.h.toFloat()
+    val close = k >= 5f
+    withTransform({ translate(offset.x, offset.y); scale(k, k, Offset.Zero) }) {
+        var probeT = if (FrameProbe.on) System.nanoTime() else 0L
+        drawImage(scene.terrain, IntOffset.Zero, IntSize(scene.baked.w, scene.baked.h), IntOffset.Zero, IntSize(scene.baked.w, scene.baked.h), filterQuality = FilterQuality.None)
+        water(scene, t)
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[0] += n - probeT; probeT = n }
+        transportGround(scene, t, progressOf, vx0, vy0, vx1, vy1)
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[1] += n - probeT; probeT = n }
+        conduits(scene, t)
+        wires(scene)
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[2] += n - probeT; probeT = n }
+        val layer = scene.layer
+        if (layer != null) {
+            val sz = IntSize(layer.image.width, layer.image.height)
+            drawImage(layer.image, IntOffset.Zero, sz, IntOffset(layer.x0, layer.y0), sz, filterQuality = FilterQuality.None)
+        }
+        for (s in scene.town.structures) {
+            if (s.x < vx0 || s.x > vx1 || s.y < vy0 || s.y - 40 > vy1) continue
+            if (layer != null && s in layer) {
+                if (s.kind in StaticLayer.EXTRAS) structure(s, scene, atlas, t, progressOf, baked = true)
+                continue
+            }
+            structure(s, scene, atlas, t, progressOf)
+        }
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[3] += n - probeT; probeT = n }
+        fx?.let { flora(scene, it, vx0, vy0, vx1, vy1) }
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[4] += n - probeT; probeT = n }
+        traffic?.let { traffic(it, vx0, vy0, vx1, vy1) }
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[5] += n - probeT; probeT = n }
+        scene.town.inputs.beautifyProjectId?.let { beautifyMarkers(scene, progressOf(it)) }
+        smoke(scene, t)
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[6] += n - probeT; probeT = n }
+        if (recentFailure) scene.testStand?.let { failurePuff(it, t) }
+        sky(scene, atlas, t)
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[7] += n - probeT; probeT = n }
+        for (r in roaming.roamers.values) {
+            if (r.x < vx0 || r.x > vx1 || r.y < vy0 || r.y > vy1) continue
+            citizenBody(r, k, atlas.batch)
+        }
+        atlas.batch.flush(this)
+        for (r in roaming.roamers.values) {
+            if (r.x < vx0 || r.x > vx1 || r.y < vy0 || r.y > vy1) continue
+            val sel = r.citizenId == selectedId
+            if (sel || r.carrying || (close && r.working)) citizen(r, k, close, atlas, t, sel)
+        }
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[8] += n - probeT; probeT = n }
+        sparks(roaming, t, close, atlas)
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[9] += n - probeT; probeT = n }
+        clouds(t, worldW, worldH, k)
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[10] += n - probeT; probeT = n }
+        traffic?.let { aircraft(it) }
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[11] += n - probeT; probeT = n }
+        fx?.let { weather(it, sky, t, vx0, vy0, vx1, vy1) }
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[12] += n - probeT; probeT = n }
+        if (dusk > 0.01f) drawRect(Color(0xFFFF8A3D).copy(alpha = 0.10f * dusk), Offset.Zero, Size(worldW, worldH))
+        if (night > 0.01f) {
+            drawRect(NIGHT.copy(alpha = 0.48f * night), Offset(-2000f, -2000f), Size(worldW + 4000f, worldH + 4000f))
+            nightLights(scene, atlas, t, night, vx0, vy0, vx1, vy1)
+            traffic?.let { trafficLights(scene, it, t, night) }
+        }
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[13] += n - probeT; probeT = n }
+        fx?.let { festival(it, sky, scene.festivalSites, dt, t, night) }
+        if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[14] += n - probeT; probeT = n }
+    }
+}
+
 /** After dark: windows, streetlights, fires and the cyan server towers glow. */
 private fun DrawScope.nightLights(scene: IslandScene, atlas: SpriteAtlas, t: Float, night: Float, vx0: Float, vy0: Float, vx1: Float, vy1: Float) {
     val warm = Color(0xFFFFD27A)
     val cyan = Color(0xFF4DF2FF)
+    // Quantised so the batch reuses its paints as night deepens.
+    val n = (night * 32f).toInt() / 32f
+    val lit = warm.copy(alpha = n)
+    val glow = warm.copy(alpha = 0.18f * n)
+    val b = atlas.batch
     for (h in scene.homes + scene.remodeled) {
         if (h.x < vx0 || h.x > vx1 || h.y < vy0 || h.y - 20 > vy1) continue
         // Most homes have a lamp on; a few have turned in.
@@ -294,11 +378,12 @@ private fun DrawScope.nightLights(scene: IslandScene, atlas: SpriteAtlas, t: Flo
         while (i + 1 < win.size) {
             val wx = h.x - sp.w / 2 + win[i] + 0.5f
             val wy = h.y - sp.h + win[i + 1] + 0.5f
-            drawRect(warm.copy(alpha = night), Offset(wx - 0.5f, wy - 0.5f), Size(1f, 1f))
-            drawCircle(warm.copy(alpha = 0.18f * night), 2f, Offset(wx, wy))
+            b.dot(glow, wx, wy, 2f)
+            b.square(lit, wx - 0.5f, wy - 0.5f)
             i += 2
         }
     }
+    b.flush(this)
     for (s in scene.lights) {
         if (s.x < vx0 || s.x > vx1 || s.y < vy0 || s.y - 30 > vy1) continue
         val flick = 0.85f + 0.15f * sin(t * 9f + s.x)
@@ -408,7 +493,7 @@ private fun DrawScope.wires(scene: IslandScene) {
     }
 }
 
-private fun DrawScope.structure(s: Structure, scene: IslandScene, atlas: SpriteAtlas, t: Float, progressOf: (Long) -> Float) {
+private fun DrawScope.structure(s: Structure, scene: IslandScene, atlas: SpriteAtlas, t: Float, progressOf: (Long) -> Float, baked: Boolean = false) {
     val frame = (t * 2f + (s.x % 7)).toInt()
     when (s.kind) {
         Kind.PARK -> return
@@ -421,7 +506,7 @@ private fun DrawScope.structure(s: Structure, scene: IslandScene, atlas: SpriteA
         scaffold(atlas, sp, s.x, s.y, p, t, s.kind != Kind.SITE)
         return
     }
-    sprite(atlas, sp, s.x, s.y)
+    if (!baked) sprite(atlas, sp, s.x, s.y)
     s.remodelProjectId?.let { remodelWork(sp, s, progressOf(it).coerceIn(0f, 1f), t) }
     if (s.motif != null) {
         if (s.kind == Kind.TEMPLE || s.kind == Kind.STANDING_STONES) {
@@ -617,7 +702,9 @@ private fun DrawScope.failurePuff(stand: Structure, t: Float) {
 }
 
 private fun DrawScope.sky(scene: IslandScene, atlas: SpriteAtlas, t: Float) {
-    if (!scene.has("AERONAUTICS")) return
+    if (!scene.has("AERONAUTICS") && !scene.has("GLIDERS")) return
+    // Phase 7: once the airport opens, real aircraft take over the sky.
+    if (scene.town.transport?.airport?.rising == false) return
     // A little glider circling the island.
     val a = t * 0.12f
     val x = scene.baked.w / 2f + cos(a) * 140f
@@ -651,24 +738,31 @@ private fun DrawScope.clouds(t: Float, worldW: Float, worldH: Float, k: Float) {
     }
 }
 
-private fun DrawScope.citizen(w: Roamer, k: Float, close: Boolean, atlas: SpriteAtlas, t: Float, selected: Boolean) {
-    val p = w
-    val color = RoleColors.of(w.roleId)
+/** A 3x5 person (head, shoulders, body, legs that alternate as they walk), queued as batched pixels. */
+private fun citizenBody(p: Roamer, k: Float, b: PixelBatch) {
+    val color = RoleColors.of(p.roleId)
     val x = floor(p.x)
     val y = floor(p.y)
     if (k < 2.5f) {
-        drawRect(color, Offset(x, y - 2f), Size(1f, 2f))
+        b.square(color, x, y - 2f); b.square(color, x, y - 1f)
         return
     }
-    // A 3x5 person: head, shoulders, body, and legs that alternate as they walk.
-    drawRect(SKIN, Offset(x, y - 5f), Size(1f, 1f))
-    drawRect(color, Offset(x - 1f, y - 4f), Size(3f, 1f))
-    drawRect(color, Offset(x, y - 3f), Size(1f, 1f))
+    b.square(SKIN, x, y - 5f)
+    b.square(color, x - 1f, y - 4f); b.square(color, x, y - 4f); b.square(color, x + 1f, y - 4f)
+    b.square(color, x, y - 3f)
     if (p.frame == 0) {
-        drawRect(LEGS, Offset(x - 1f, y - 2f), Size(1f, 2f)); drawRect(LEGS, Offset(x + 1f, y - 2f), Size(1f, 2f))
+        b.square(LEGS, x - 1f, y - 2f); b.square(LEGS, x - 1f, y - 1f); b.square(LEGS, x + 1f, y - 2f); b.square(LEGS, x + 1f, y - 1f)
     } else {
-        drawRect(LEGS, Offset(x, y - 2f), Size(1f, 1f)); drawRect(LEGS, Offset(x + if (p.facingLeft) -1f else 1f, y - 1f), Size(1f, 1f))
+        b.square(LEGS, x, y - 2f); b.square(LEGS, x + if (p.facingLeft) -1f else 1f, y - 1f)
     }
+}
+
+/** What a citizen holds or shows above their head; the body itself is drawn by [citizenBody]. */
+private fun DrawScope.citizen(w: Roamer, k: Float, close: Boolean, atlas: SpriteAtlas, t: Float, selected: Boolean) {
+    val p = w
+    val x = floor(p.x)
+    val y = floor(p.y)
+    if (k < 2.5f) return
     if (selected) drawRect(Color.White, Offset(x - 2.5f, y - 6.5f), Size(6f, 8f), style = Stroke(0.5f))
     if (p.carrying) sprite(atlas, Sprites.CRATE, x.toInt() + 1, y.toInt() - 5)
     if (!close || !p.working) return
@@ -737,6 +831,8 @@ fun pick(scene: IslandScene, roaming: Roaming, wx: Float, wy: Float, k: Float): 
         val (w, h, lift) = when (s.kind) {
             Kind.PARK -> Triple(16, 16, -4)
             Kind.BRIDGE -> Triple(8, 8, -4)
+            Kind.PIER -> Triple(14, 14, -6)
+            Kind.RUNWAY -> Triple(96, 14, 0)
             Kind.MEGASTRUCTURE -> Triple(40, 46, 0)
             else -> SpriteFor.of(s, scene.monumental, 0)?.let { Triple(it.w, it.h, 0) } ?: Triple(10, 10, 0)
         }

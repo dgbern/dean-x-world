@@ -110,6 +110,22 @@ object TechCatalog {
         n("NUCLEAR_POWER", "Nuclear Power", 4, THINKER, "MODERN_PHYSICS", "ELECTRIC_GRID", "STEEL_CONSTRUCTION"),
         n("WATER_RECYCLING", "Water Recycling", 4, BUILDER, "WATER_TREATMENT", "ELECTRONICS"),
         n("DATA_CENTERS", "Data Centers", 4, ORGANIZER, "COMPUTER_NETWORKS", "ELECTRIC_GRID"),
+        // Phase 7 — Transport, maritime and aviation (no upper era bound, any order the people find them)
+        n("CARTWRIGHTS", "Carts & Cart Tracks", 1, BUILDER, "WHEEL", "CIVIC_PLANNING"),
+        n("STONE_ROADS", "Stone Roads & Carriages", 2, BUILDER, "CARTWRIGHTS", "CIVIL_ENGINEERING"),
+        n("ELECTRIC_TRAMS", "Electric Trams & Light Rail", 3, MAKER, "STONE_ROADS", "ELECTRIC_MOTORS"),
+        n("MOTOR_VEHICLES", "Motorcars & Paved Highways", 3, MAKER, "STONE_ROADS", "INTERNAL_COMBUSTION"),
+        n("BOATBUILDING", "Boatbuilding & Wooden Docks", 1, BUILDER, "SHELTER", "STONE_TOOLS"),
+        n("NAVIGATION", "Celestial Navigation", 2, OBSERVER, "ASTRONOMY", "BOATBUILDING"),
+        n("MARITIME_ENGINEERING", "Maritime Engineering & Seaports", 3, BUILDER, "BOATBUILDING", "STEEL_CONSTRUCTION", "LOGISTICS"),
+        n("GLIDERS", "Aerodynamics & Gliders", 3, MAKER, "MECHANICS", "SCIENTIFIC_METHOD"),
+        n("POWERED_FLIGHT", "Powered Flight", 3, MAKER, "GLIDERS", "INTERNAL_COMBUSTION"),
+        n("AVIATION", "Airports & Air Traffic Control", 4, ORGANIZER, "POWERED_FLIGHT", "TELEGRAPHY"),
+        // Phase 7 — Culture and weather
+        n("NEWSPAPERS", "Newspapers", 2, STORYTELLER, "PRINTING", "CIVIC_PLANNING"),
+        n("RADIO", "Radio Broadcasting", 3, STORYTELLER, "TELEGRAPHY", "MODERN_PHYSICS"),
+        n("METEOROLOGY", "Meteorology", 3, OBSERVER, "TELEGRAPHY", "SCIENTIFIC_METHOD"),
+        n("WIND_SOLAR", "Wind & Solar Power", 4, BUILDER, "ELECTRIC_GRID", "ELECTRONICS"),
     )
 
     /** Phase 2: the synthesized specialist each tech benefits from (Era 0 has none). */
@@ -146,6 +162,12 @@ object TechCatalog {
             "LONGEVITY_MEDICINE" to LIFE_SCIENTIST,
             "WATER_TREATMENT" to CHEMIST, "WATER_RECYCLING" to CHEMIST,
             "HYDROELECTRIC_DAM" to ELECTRICAL_ENGINEER, "NUCLEAR_POWER" to PHYSICIST, "DATA_CENTERS" to SYSTEMS_ENGINEER,
+            // Phase 7
+            "CARTWRIGHTS" to ENGINEER, "STONE_ROADS" to ARCHITECT, "ELECTRIC_TRAMS" to ELECTRICAL_ENGINEER,
+            "MOTOR_VEHICLES" to MECHANICAL_ENGINEER, "BOATBUILDING" to ENGINEER, "NAVIGATION" to NATURAL_PHILOSOPHER,
+            "MARITIME_ENGINEERING" to ARCHITECT, "GLIDERS" to MECHANICAL_ENGINEER, "POWERED_FLIGHT" to AEROSPACE_ENGINEER,
+            "AVIATION" to CIVIC_PLANNER, "NEWSPAPERS" to LINGUIST, "RADIO" to ELECTRICAL_ENGINEER,
+            "METEOROLOGY" to NATURAL_PHILOSOPHER, "WIND_SOLAR" to ELECTRICAL_ENGINEER,
         )
     }
 
@@ -161,6 +183,11 @@ object TechCatalog {
         "DATA_CENTERS" to SynthesisCatalog.ELECTRICAL_ENGINEER,
         "HYDROELECTRIC_DAM" to SynthesisCatalog.ARCHITECT,
         "SURGERY" to SynthesisCatalog.LIFE_SCIENTIST,
+        // Phase 7: a glider that will not lift calls for an aerospace engineer; a stalled engine for a mechanical one.
+        "GLIDERS" to SynthesisCatalog.AEROSPACE_ENGINEER,
+        "POWERED_FLIGHT" to SynthesisCatalog.MECHANICAL_ENGINEER,
+        "MARITIME_ENGINEERING" to SynthesisCatalog.MATERIALS_SCIENTIST,
+        "ELECTRIC_TRAMS" to SynthesisCatalog.SYSTEMS_ENGINEER,
     )
 
     /** Phase 2: the 11 hands-on techs that roll for success when their work is done. */
@@ -174,6 +201,9 @@ object TechCatalog {
         "MEGASTRUCTURES", "SPACE_ELEVATOR",
         // Phase 6B
         "SURGERY", "VACCINES", "WATER_TREATMENT", "HYDROELECTRIC_DAM", "NUCLEAR_POWER", "WATER_RECYCLING", "DATA_CENTERS",
+        // Phase 7: every vehicle, hull and wing is a prototype first
+        "CARTWRIGHTS", "ELECTRIC_TRAMS", "MOTOR_VEHICLES", "BOATBUILDING", "MARITIME_ENGINEERING", "GLIDERS", "POWERED_FLIGHT",
+        "RADIO", "WIND_SOLAR",
     )
 
     val nodes: List<TechNode.Core> = baseNodes.map {
@@ -189,6 +219,13 @@ object TechCatalog {
     /** Phase 6B: the Medicine & Life Sciences and Utilities branches (for the Tech Tree's grouping). */
     val medicineIds = listOf("ANATOMY", "MICROBIOLOGY", "SURGERY", "VACCINES", "TEACHING_HOSPITALS", "GENETICS", "LONGEVITY_MEDICINE")
     val utilityIds = listOf("WATER_TREATMENT", "HYDROELECTRIC_DAM", "NUCLEAR_POWER", "WATER_RECYCLING", "DATA_CENTERS")
+
+    /** Phase 7: Transport & Travel, and Culture & Weather (for the Tech Tree's grouping). */
+    val transportIds = listOf(
+        "CARTWRIGHTS", "STONE_ROADS", "ELECTRIC_TRAMS", "MOTOR_VEHICLES", "BOATBUILDING", "NAVIGATION",
+        "MARITIME_ENGINEERING", "GLIDERS", "POWERED_FLIGHT", "AVIATION",
+    )
+    val cultureIds = listOf("NEWSPAPERS", "RADIO", "METEOROLOGY", "WIND_SOLAR")
 
     fun eraName(era: Int): String = eraNames.getOrElse(era) { "Era $era" }
 }

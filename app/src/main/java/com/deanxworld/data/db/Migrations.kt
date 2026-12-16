@@ -191,3 +191,24 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+/** Phase 7: festivals and expedition finds on the world row; expeditions and cached bulletin articles. Nothing else changes. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `festivalName` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `festivalKind` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `festivalUntilWorldMs` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `unlockedMotifs` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `floraPalettes` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `mineralBoostUntilWorldMs` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `lastExpeditionWorldMs` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `expedition` (`id` INTEGER NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`leader` TEXT NOT NULL, `departedAtWorldMs` INTEGER NOT NULL, `returnsAtWorldMs` INTEGER NOT NULL, " +
+                "`status` TEXT NOT NULL, `destination` TEXT NOT NULL, `finding` TEXT, `payoff` TEXT, `payoffKey` TEXT, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `bulletin_article` (`periodKey` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                "`content` TEXT NOT NULL, `source` TEXT NOT NULL, `createdAtRealMs` INTEGER NOT NULL, PRIMARY KEY(`periodKey`))",
+        )
+    }
+}

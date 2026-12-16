@@ -24,8 +24,8 @@ class SeedGeneratorTest {
         assertEquals(g.snapshot, SeedGenerator.genesis(seed = 42, nowRealMs = 1_000).snapshot)
     }
 
-    @Test fun `tech catalog has 66 valid nodes and roots start available`() {
-        assertEquals(66, TechCatalog.nodes.size)
+    @Test fun `tech catalog has 80 valid nodes and roots start available`() {
+        assertEquals(80, TechCatalog.nodes.size)
         assertEquals(TechCatalog.nodes.size, TechCatalog.byId.size)
         TechCatalog.nodes.forEach { n ->
             n.prerequisites.forEach { p ->

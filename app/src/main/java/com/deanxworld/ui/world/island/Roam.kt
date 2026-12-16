@@ -104,6 +104,20 @@ class Roamer(var plan: CitizenPlan) {
         if (p.projectId == null && rand() < 0.15f) {
             go(ctx, p.homeX, p.homeY, Activity.IDLE, 6f + rand() * 8f, "Resting at home", "Walking home"); return
         }
+        // Phase 7: festivals draw everyone to the plazas; after rain, Builders and Engineers inspect.
+        ctx.festival?.let { f ->
+            if (rand() < 0.45f) ctx.festivalSpot(rand())?.let { sp ->
+                go(ctx, sp.x + (rand() - 0.5f) * 14f, sp.y + (rand() - 0.5f) * 6f, Activity.STORY, 6f + rand() * 10f, "Celebrating the $f", "Off to the $f")
+                return
+            }
+        }
+        if (ctx.afterRain && p.roleId in INSPECTORS && rand() < 0.5f) {
+            ctx.inspectSpot(rand())?.let { sp ->
+                go(ctx, sp.x + (rand() - 0.5f) * 4f, sp.y + rand() * 2f, Activity.LOOK, 5f + rand() * 6f,
+                    "Inspecting ${sp.label.lowercase().removePrefix("the ")} after the rain", "Checking the drains after the rain")
+                return
+            }
+        }
         val beat = p.beats[(rand() * p.beats.size).toInt().coerceIn(0, p.beats.lastIndex)]
         if (p.beautify && rand() < 0.75f) {
             ctx.job(beat, rand())?.let { j ->
@@ -265,3 +279,10 @@ class Roaming {
         return best
     }
 }
+
+/** Phase 7: who walks out to check bridges and drains after rain. */
+private val INSPECTORS = setOf(
+    com.deanxworld.domain.catalog.RoleCatalog.BUILDER, com.deanxworld.domain.catalog.SynthesisCatalog.ENGINEER,
+    com.deanxworld.domain.catalog.SynthesisCatalog.ARCHITECT, com.deanxworld.domain.catalog.SynthesisCatalog.CIVIC_PLANNER,
+    com.deanxworld.domain.catalog.SynthesisCatalog.MECHANICAL_ENGINEER, com.deanxworld.domain.catalog.SynthesisCatalog.ELECTRICAL_ENGINEER,
+)

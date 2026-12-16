@@ -171,6 +171,24 @@ interface ElderDao {
     @Query("DELETE FROM elder") suspend fun deleteAll()
 }
 
+/** Phase 7: expeditions (bounded) and cached bulletin articles. */
+@Dao
+interface ExpeditionDao {
+    @Upsert suspend fun upsertAll(items: List<com.deanxworld.data.db.entity.ExpeditionEntity>)
+    @Query("SELECT * FROM (SELECT * FROM expedition ORDER BY id DESC LIMIT :limit) ORDER BY id")
+    suspend fun recent(limit: Int): List<com.deanxworld.data.db.entity.ExpeditionEntity>
+    @Query("DELETE FROM expedition WHERE id NOT IN (SELECT id FROM expedition ORDER BY id DESC LIMIT :keep)")
+    suspend fun pruneTo(keep: Int)
+    @Query("DELETE FROM expedition") suspend fun deleteAll()
+}
+
+@Dao
+interface BulletinDao {
+    @Query("SELECT * FROM bulletin_article WHERE periodKey = :key") suspend fun get(key: String): com.deanxworld.data.db.entity.BulletinArticleEntity?
+    @Upsert suspend fun upsert(item: com.deanxworld.data.db.entity.BulletinArticleEntity)
+    @Query("DELETE FROM bulletin_article") suspend fun deleteAll()
+}
+
 /** Phase 6B: the frontier. Ticks never read history: only open rows, the latest few, and GROUP BY aggregates. */
 @Dao
 interface FrontierDao {

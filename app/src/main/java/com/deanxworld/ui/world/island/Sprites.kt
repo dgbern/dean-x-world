@@ -448,6 +448,36 @@ object Sprites {
         "WwWwWwWwWwWwWwWwW",
         "W...W...W...W...W",
     )
+    // Phase 7: transport
+    val CONTROL_TOWER = Sprite.parse(
+        "..cccc..",
+        ".cCvvCc.",
+        ".mggggm.",
+        "..mmmm..",
+        "...mm...",
+        "...ms...",
+        "...mm...",
+        "...ms...",
+        "...mm...",
+        "..mmmm..",
+        ".MMMMMM.",
+    )
+    val HANGAR = Sprite.parse(
+        "....mmmmmmmm....",
+        "..mmssssssssmm..",
+        ".msssssssssssm..",
+        "msssssssssssssm.",
+        "mSkkkkkkkkkkkSm.",
+        "mSkkkkkkkkkkkSm.",
+        "mSkgkkkkkkkgkSm.",
+        "MMMMMMMMMMMMMMMM",
+    )
+    val TRAM_STOP = Sprite.parse(
+        "ccccc",
+        "m...m",
+        "m.y.m",
+        "MSSSM",
+    )
     val MUSEUM = Sprite.parse(
         "........ii........",
         "........W.........",
@@ -695,6 +725,9 @@ object SpriteFor {
         Kind.WATER_PLANT -> Sprites.WATER_PLANT
         Kind.HOSPITAL -> Sprites.HOSPITAL
         Kind.COOLING_UNIT -> Sprites.COOLING_UNIT
-        Kind.PARK, Kind.MEGASTRUCTURE, Kind.BRIDGE -> null
+        Kind.CONTROL_TOWER -> Sprites.CONTROL_TOWER
+        Kind.HANGAR -> Sprites.HANGAR
+        Kind.TRAM_STOP -> Sprites.TRAM_STOP
+        Kind.PARK, Kind.MEGASTRUCTURE, Kind.BRIDGE, Kind.PIER, Kind.RUNWAY -> null
     }
 }

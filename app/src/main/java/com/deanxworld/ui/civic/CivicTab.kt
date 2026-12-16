@@ -242,6 +242,16 @@ private fun TelemetryCard(s: WorldSnapshot) {
                         (t.activeHypothesis?.let { " · now: $it" } ?: "") +
                         (if (t.focus.isNotEmpty()) " · focus: ${t.focus.joinToString()}" else ""),
                 )
+                // Phase 7: weather, travel and culture.
+                val weather = com.deanxworld.domain.usecase.CultureView.weather(s)
+                Line("Weather", weather.label + if (t.weatherMw > 0) " · this month adds ${t.weatherMw} MW (rain for the dam, wind & sun for renewables)" else "")
+                val travel = com.deanxworld.domain.usecase.CultureView.transportLines(s)
+                if (travel.isNotEmpty()) Line("Transport", travel.joinToString(" · "))
+                com.deanxworld.domain.usecase.CultureView.festival(s)?.let { Line("Festival", it) }
+                s.expeditions.lastOrNull()?.let { e ->
+                    Line("Expedition", if (e.status == com.deanxworld.domain.model.ExpeditionStatus.UNDERWAY) "${e.name} to ${e.destination}, led by ${e.leader}"
+                        else "${e.name} home from ${e.destination}: ${e.finding}")
+                }
                 s.civic.government?.let { g ->
                     Line("Government", g.form.label + " · " + com.deanxworld.domain.engine.Governance.leaderLine(g) +
                         (s.civic.policies.lastOrNull()?.let { " · ${it.name}" } ?: ""))
