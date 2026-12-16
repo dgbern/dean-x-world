@@ -28,6 +28,9 @@ internal class MCitizen(val base: Citizen) {
     /** Ids of research or prototype projects this citizen is spending bandwidth on. */
     val research = ArrayList<Long>(1)
     var onArchive = false
+    /** Scratch for the allocator only: position in this step's pool, and whether it is full. */
+    var poolIdx = 0
+    var allocGone = false
 
     fun freeBandwidth() = bandwidth - research.size
     fun member() = Member(roleId, level, base.methodStyle, base.scaleStyle)
@@ -175,6 +178,7 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
     }
 
     fun citizen(id: Long) = citizenById.getValue(id)
+    fun citizenOrNull(id: Long): MCitizen? = citizenById[id]
 
     fun roleHasCitizens(roleId: String) = (roleCounts[roleId] ?: 0) > 0
     override fun roleCount(roleId: String) = roleCounts[roleId] ?: 0
@@ -206,7 +210,13 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
 
     fun team(p: MProject): List<Member> = p.assignees.keys.map { citizen(it).member() }
 
-    fun archive(): MProject =
+    private var archiveCache: MProject? = null
+    private var arCache: List<MProject> = emptyList()
+    private var arSeen = 0
+
+    fun archive(): MProject = archiveCache?.takeIf { it.status == ProjectStatus.ACTIVE } ?: findArchive().also { archiveCache = it }
+
+    private fun findArchive(): MProject =
         projects.firstOrNull { it.base.kind == ProjectKind.ARCHIVE && it.status == ProjectStatus.ACTIVE }
             ?: MProject(
                 Project(
@@ -218,8 +228,21 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
             ).also { projects.add(it) }
 
     /** Research and prototype projects: everything that competes for focus, minus the archive. */
-    fun activeResearch(): List<MProject> =
-        projects.filter { it.status == ProjectStatus.ACTIVE && it.base.kind != ProjectKind.ARCHIVE }
+    fun activeResearch(): List<MProject> {
+        // Projects are only appended and only ever leave ACTIVE, so the list is kept incrementally
+        // (same members, same order as a full scan) instead of scanning every project ever made.
+        if (projects.size < arSeen) { arSeen = 0; arCache = emptyList() }
+        if (projects.size == arSeen && arCache.all { it.status == ProjectStatus.ACTIVE }) return arCache
+        val next = ArrayList<MProject>(arCache.size + projects.size - arSeen)
+        for (p in arCache) if (p.status == ProjectStatus.ACTIVE) next.add(p)
+        for (i in arSeen until projects.size) {
+            val p = projects[i]
+            if (p.status == ProjectStatus.ACTIVE && p.base.kind != ProjectKind.ARCHIVE) next.add(p)
+        }
+        arSeen = projects.size
+        arCache = next
+        return next
+    }
 
     fun log(type: com.deanxworld.domain.model.SimEventType, refId: String?, message: String) {
         events.add(SimEvent(worldTimeMs = worldTimeMs, type = type, refId = refId, message = message))

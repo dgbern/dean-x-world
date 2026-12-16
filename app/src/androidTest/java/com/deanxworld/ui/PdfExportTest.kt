@@ -41,4 +41,16 @@ class PdfExportTest {
         assertEquals("solar-water-heaters-for-homes.pdf", MarkdownPdf.fileName(doc.title))
         // Kept in the app cache so a person can look at it; the cache is the OS's to clear.
     }
+
+    /** Phase 6B: an expanded frontier paper goes through the same Copy / Save PDF path. */
+    @Test fun frontierPaperExportsAsPdf() {
+        val pair = com.deanxworld.domain.catalog.FrontierCatalog.pairs.first()
+        val node = com.deanxworld.domain.catalog.FrontierCatalog.node(com.deanxworld.domain.catalog.FrontierCatalog.id(pair.id, pair.mechanisms[0].key, 2))!!
+        val md = com.deanxworld.domain.usecase.FrontierPaperUseCase.localPaper(node, null)
+        val doc = MarkdownPdf.Doc(node.name, md, "Dean x World · Research Frontier")
+        val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "frontier-paper.pdf")
+        val pages = file.outputStream().use { MarkdownPdf.write(doc, it) }
+        assertTrue(pages >= 1)
+        assertEquals("%PDF", file.readBytes().copyOfRange(0, 4).toString(Charsets.US_ASCII))
+    }
 }

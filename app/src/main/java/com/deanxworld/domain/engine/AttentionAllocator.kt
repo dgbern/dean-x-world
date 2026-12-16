@@ -9,6 +9,22 @@ package com.deanxworld.domain.engine
 internal class AttentionAllocator {
     fun allocate(s: SimState) {
         val archive = s.archive()
+        val projects = s.activeResearch()
+        if (projects.none { it.base.maxAssignees > it.assignees.size }) {
+            // Fast path, same result: every project is full, so nobody is assigned or drafted and
+            // the Archive is simply everyone with spare bandwidth.
+            var free = 0
+            var same = true
+            for (c in s.citizens) {
+                c.onArchive = c.freeBandwidth() > 0
+                if (c.onArchive) { free++; if (same && !archive.assignees.containsKey(c.id)) same = false }
+            }
+            if (same && free == archive.assignees.size) return
+            val it = archive.assignees.keys.iterator()
+            while (it.hasNext()) if (s.citizenOrNull(it.next())?.onArchive != true) it.remove()
+            for (c in s.citizens) if (c.onArchive && !archive.assignees.containsKey(c.id)) archive.assignees[c.id] = s.worldTimeMs
+            return
+        }
         s.citizens.forEach { it.onArchive = false }
 
         val free = s.citizens.filter { it.freeBandwidth() > 0 }
@@ -18,47 +34,44 @@ internal class AttentionAllocator {
         val pool = (if (byId) free.sortedByDescending { it.level } else free.sortedWith(compareByDescending<MCitizen> { it.level }.thenBy { it.id }))
             .toMutableList()
 
-        val projects = s.activeResearch()
-            .sortedWith(compareByDescending<MProject> { it.priority }.thenBy { it.id })
+        val ordered = projects.sortedWith(compareByDescending<MProject> { it.priority }.thenBy { it.id })
         // Phase 6B: the matching pass looks only at the citizens of the matching roles (same pool
         // order, same result), instead of scanning the whole pool for every project.
-        val order = HashMap<Long, Int>(pool.size * 2)
-        pool.forEachIndexed { i, c -> order[c.id] = i }
         val byRole = HashMap<String, MutableList<MCitizen>>()
-        for (c in pool) byRole.getOrPut(c.roleId) { ArrayList() }.add(c)
-        val gone = HashSet<Long>()
-        for (p in projects) {
+        pool.forEachIndexed { i, c -> c.poolIdx = i; c.allocGone = false; byRole.getOrPut(c.roleId) { ArrayList() }.add(c) }
+        var goneCount = 0
+        for (p in ordered) {
             var slots = p.base.maxAssignees - p.assignees.size
-            if (slots <= 0 || pool.size == gone.size) continue
+            if (slots <= 0 || pool.size == goneCount) continue
             val chosen = ArrayList<MCitizen>(slots)
             // Matching discipline (or the tech's specialist) first, then helpers, both in pool order.
             val a = p.base.requiredRoleId?.let { byRole[it] }.orEmpty()
             val b = p.specialist?.takeIf { it != p.base.requiredRoleId }?.let { byRole[it] }.orEmpty()
-            val matching = if (b.isEmpty()) a else if (a.isEmpty()) b else (a + b).sortedBy { order.getValue(it.id) }
+            val matching = if (b.isEmpty()) a else if (a.isEmpty()) b else (a + b).sortedBy { it.poolIdx }
             for (c in matching) {
                 if (slots == 0) break
-                if (c.id in gone || p.assignees.containsKey(c.id)) continue
+                if (c.allocGone || p.assignees.containsKey(c.id)) continue
                 chosen.add(c); slots--
             }
             if (slots > 0) for (c in pool) {
                 if (slots == 0) break
-                if (c.id in gone || isSpecialistFor(c, p) || p.assignees.containsKey(c.id)) continue
+                if (c.allocGone || isSpecialistFor(c, p) || p.assignees.containsKey(c.id)) continue
                 chosen.add(c); slots--
             }
             for (c in chosen) {
                 p.assignees[c.id] = s.worldTimeMs
                 c.research.add(p.id)
-                if (c.freeBandwidth() <= 0) gone += c.id
+                if (c.freeBandwidth() <= 0 && !c.allocGone) { c.allocGone = true; goneCount++ }
             }
         }
 
-        if (gone.isNotEmpty()) pool.removeAll { it.id in gone }
-        draftForDecrees(s, projects)
+        if (goneCount > 0) pool.removeAll { it.allocGone }
+        draftForDecrees(s, ordered)
 
         // Whoever still has spare bandwidth studies in the Archive; those already there keep their start time.
-        val keep = HashSet<Long>(pool.size * 2)
-        for (c in pool) keep += c.id
-        archive.assignees.keys.retainAll(keep)
+        val keep = LongArray(pool.size) { pool[it].id }.also { it.sort() }
+        val it = archive.assignees.keys.iterator()
+        while (it.hasNext()) if (keep.binarySearch(it.next()) < 0) it.remove()
         for (c in pool) {
             if (!archive.assignees.containsKey(c.id)) archive.assignees[c.id] = s.worldTimeMs
             c.onArchive = true

@@ -262,3 +262,32 @@ Everything here grows out of the world's own state. `CivicPlanner.review` runs w
   - every citizen, work, chat message and remodel is kept.
 - Performance: a 7-day catch-up of a 380-person, year-2083 world runs in 4–10 ms on the JVM.
 
+
+## 11. Phase 6B: Utilities Grid, Medicine, the Island's AI, Cloud Archive, Frontier Tech, Telemetry
+
+Same rules as §10: pure Kotlin, level-triggered, no API calls in the loop, nothing spawned on migration.
+
+### A. Utilities grid (`engine/Utilities.kt`, `UtilityPlanner`)
+- `Grid.status` is O(1): supply (legacy headroom + dam 60 MW + nuclear 250 MW, plus frontier generation gain ≤ +25%) against demand (10 kW per person + facilities, minus frontier efficiency ≤ −35%). Water works the same way (2 m³ per person, water plant 4,000 m³, frontier gain ≤ +30%).
+- A migrated world starts with legacy headroom, so there is no brownout on load. When demand passes supply, research slows by the ratio but never below 50% (`MIN_THROTTLE_BP`); `GRID_STRAINED` is logged once per episode, and the dam or nuclear plant is proposed first at priority 60 (above other civic works, below decrees).
+- Facilities are `CivicKey`s with `isFacility` (water plant, dam, nuclear plant, Data Center, Teaching Hospital, the island's AI, Cloud Archive): at most two under way, each gated by its techs. The Data Center is the old Computing Hub evolving in place; the dam sits on existing river tiles; terrain stays the `rngSeed`'s.
+
+### B. Institutions, AI and the Cloud Archive
+- Research speed from institutions saturates as max·p/(p+half), capped at 3× in all. The island's AI adds +5% prototype odds and 20% less rework, but a novel prototype never succeeds more than 93% (7% failure floor). The Cloud Archive makes the Library's lessons reach every workshop, so citizens stop walking to the Library.
+
+### C. Medicine and life sciences
+- Anatomy and the other medicine and utility nodes surface through the normal fog in young and mature worlds. Physician and Life Scientist are new specialists; with Anatomy, up to 2 Thinkers or Civic Planners per review retrain into them (pool kept ≥ 8).
+- Longevity is forward-only: medical progress can lengthen lives (≤ +15 years) but never un-retires an elder or moves a past retirement.
+
+### D. Frontier tech tree (`FrontierCatalog`, `FrontierPlanner`)
+- `TechNode` is `Core | Frontier`. Once the core tree is done, 12 curated discipline pairs open endless nodes `F:pair:mechanism:depth` (deduplicated by a unique index; at most 2 open at once; cost ramps from the Era 3 base with depth). Effects feed the grid and medicine through saturating, overflow-safe curves, so ceilings are asymptotic and MW never goes negative.
+- Only bounded state is loaded (open nodes, the last 5, depths, pair counts, effect points, by SQL GROUP BY), so 200+ breakthroughs cost the same to catch up as 10.
+- `frontierFocusTags` steer which pairs are picked (×4 weight). The Prophet sets them through an optional `frontierFocus` field in the Gemini reply or offline keywords (English and Tagalog); "clear" resets them.
+- Each node has a local abstract. "Expand full paper" asks Gemini once and caches only real Gemini papers in `frontier_tech_node.paper`; offline it shows an honest local paper marked as written offline. Copy and PDF use the §9 path.
+
+### E. Telemetry and the Prophet
+- The Civic tab's Island telemetry card shows power, water, medical index, research pace, institutional memory, AI, archive and frontier, each only once known. The Prophet's world JSON gets a bounded systems summary (< 9 KB).
+
+### F. Storage and checks
+- Room v8 (`MIGRATION_7_8`): `world_state.frontierFocusTags TEXT NOT NULL DEFAULT ''` and the `frontier_tech_node` table. Nothing else changes.
+- Checks: `Phase6BTest` (JVM), `DeanWorldReplayTest` on the Year 2083 export (no brownout, catch-up < 20 ms), `Migration7To8Test` and a frontier-paper PDF test on the device. 7-day catch-up: about 5 ms on the JVM for the 2083 world and ~80 ms on the phone.
