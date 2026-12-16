@@ -88,12 +88,12 @@ class DebugViewModel(private val container: AppContainer) : ViewModel() {
     private val busy = MutableStateFlow(false)
     private val nextTrial = MutableStateFlow(container.debugTools.nextTrial())
     private val config = EngineConfig()
-    private val trialMath = TrialMath(config)
+    private val builder = DebugStateBuilder(config)
 
     val uiState: StateFlow<DebugUiState> = combine(
         snapshotState, busy, container.worldRepository.observeRecentEvents(EVENT_LIMIT),
         container.worldRepository.observeRecentTrials(TRIAL_LIMIT), nextTrial,
-    ) { snap, isBusy, events, trials, override -> buildState(snap, isBusy, events, trials, override) }
+    ) { snap, isBusy, events, trials, override -> builder.build(snap, isBusy, events, trials, override) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DebugUiState())
 
     fun advanceDays(days: Long) = launchBusy { container.advance(days * TimeScale.DAY_MS) }
@@ -124,7 +124,25 @@ class DebugViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun buildState(
+    companion object {
+        const val LIVE_TICK_MS = 5_000L
+        const val EVENT_LIMIT = 60
+        const val TRIAL_LIMIT = 5
+
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as DeanWorldApp
+                DebugViewModel(app.container)
+            }
+        }
+    }
+}
+
+/** Builds the Settings & Debug screen's state from a world. Pure, so it is JVM-tested against real worlds. */
+class DebugStateBuilder(private val config: EngineConfig = EngineConfig()) {
+    private val trialMath = TrialMath(config)
+
+    fun build(
         s: WorldSnapshot?,
         isBusy: Boolean,
         events: List<SimEvent>,
@@ -168,7 +186,7 @@ class DebugViewModel(private val container: AppContainer) : ViewModel() {
         val w = s.world
         val roleCounts = s.citizens.groupingBy { it.roleId }.eachCount()
         val citizenById = s.citizens.associateBy { it.id }
-        val teams = s.assignments.groupBy({ it.projectId }, { citizenById.getValue(it.citizenId) })
+        val teams = s.assignments.mapNotNull { a -> citizenById[a.citizenId]?.let { a.projectId to it } }.groupBy({ it.first }, { it.second })
         fun team(projectId: Long) = teams[projectId].orEmpty().map { Member(it.roleId, it.skillLevel, it.methodStyle, it.scaleStyle) }
         fun hasCitizens(roleId: String) = (roleCounts[roleId] ?: 0) > 0
         fun eligible(roleId: String) = s.citizens.count { it.roleId == roleId && it.skillLevel >= config.parentMinLevel }
@@ -192,8 +210,9 @@ class DebugViewModel(private val container: AppContainer) : ViewModel() {
                 } else ""
                 NeedRow(SynthesisCatalog.name(n.roleId), n.reason.name.lowercase(), n.status.name, note)
             },
-            prototypes = active.filter { it.kind == ProjectKind.PROTOTYPE }.map { p ->
-                val node = TechCatalog.byId.getValue(p.techId!!)
+            prototypes = active.filter { it.kind == ProjectKind.PROTOTYPE }.mapNotNull { p ->
+                // Phase 6B frontier prototypes are not in the static catalog: look up every node kind.
+                val node = com.deanxworld.domain.catalog.Techs.node(p.techId) ?: return@mapNotNull null
                 PrototypeRow(
                     title = p.title,
                     attempt = p.attempt,
@@ -203,7 +222,7 @@ class DebugViewModel(private val container: AppContainer) : ViewModel() {
                 )
             },
             recentTrials = trials.map { t ->
-                val name = TechCatalog.byId[t.techId]?.name ?: t.techId
+                val name = com.deanxworld.domain.catalog.Techs.name(t.techId) ?: t.techId
                 TrialRow(
                     label = "$name #${t.attempt} · ${TimeScale.formatWorld(t.worldTimeMs)}",
                     detail = "roll ${t.roll} vs ${t.chanceBp}" +
@@ -224,18 +243,5 @@ class DebugViewModel(private val container: AppContainer) : ViewModel() {
             },
             nextTrial = override,
         )
-    }
-
-    companion object {
-        const val LIVE_TICK_MS = 5_000L
-        const val EVENT_LIMIT = 60
-        const val TRIAL_LIMIT = 5
-
-        val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as DeanWorldApp
-                DebugViewModel(app.container)
-            }
-        }
     }
 }
