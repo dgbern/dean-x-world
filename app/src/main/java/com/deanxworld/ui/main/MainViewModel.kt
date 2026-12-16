@@ -109,7 +109,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 
     /** While the app is in the foreground: catch up once, show the digest, then tick live. */
-    suspend fun runLiveLoop() {
+    suspend fun runLiveLoop() = kotlinx.coroutines.coroutineScope {
+        // Phase 8B: the imagination mind thinks only while the app is in front (this loop's lifetime).
+        launch { imaginationLoop() }
         container.world.value = withContext(Dispatchers.Default) { container.catchUp().snapshot }
         container.generateArtifactsInBackground()
         if (!digestShownThisLaunch) {
@@ -120,12 +122,47 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 upgradeSpeech(d)
             }
         }
-        while (coroutineContext.isActive) {
+        while (isActive) {
             delay(LIVE_TICK_MS)
             container.world.value = withContext(Dispatchers.Default) { container.catchUp(liveTick = true).snapshot }
             container.generateArtifactsInBackground()
         }
     }
+
+    /** Phase 8B: one citizen thought every 3-5 real minutes, in the foreground, online, within today's budget. */
+    private suspend fun imaginationLoop() {
+        val rnd = kotlin.random.Random(System.nanoTime())
+        while (kotlin.coroutines.coroutineContext.isActive) {
+            delay(rnd.nextLong(com.deanxworld.domain.imagination.ImaginationBudget.LOOP_MIN_MS, com.deanxworld.domain.imagination.ImaginationBudget.LOOP_MAX_MS))
+            if (sending.value) continue // never compete with a chat turn
+            val o = withContext(Dispatchers.Default) { runCatching { container.imagination.think() }.getOrNull() }
+            if (o is com.deanxworld.domain.usecase.ImaginationUseCase.Outcome.Adopted) container.world.value = o.snapshot
+        }
+    }
+
+    /** Phase 8B: Settings. */
+    val imagination: StateFlow<com.deanxworld.domain.imagination.ImaginationBudget> =
+        container.imaginationPrefs.state.map { container.imagination.budget() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), container.imagination.budget())
+    val thinking = MutableStateFlow(false)
+
+    fun setImaginationEnabled(on: Boolean) = container.imagination.setEnabled(on)
+    fun setImaginationLimit(n: Int) = container.imagination.setLimit(n)
+    fun thinkNow() {
+        if (thinking.value) return
+        thinking.value = true
+        viewModelScope.launch {
+            try {
+                val o = withContext(Dispatchers.Default) { container.imagination.think(manual = true) }
+                if (o is com.deanxworld.domain.usecase.ImaginationUseCase.Outcome.Adopted) container.world.value = o.snapshot
+                notice.value = "Citizen thought: " + o.note
+            } finally { thinking.value = false }
+        }
+    }
+
+    /** Phase 8B: a creation's Story & Design Note (Gemini, cached; offline note otherwise). */
+    suspend fun creationNote(ref: String): com.deanxworld.domain.usecase.CreationNoteUseCase.Note? =
+        withContext(Dispatchers.Default) { runCatching { container.creationNotes.note(ref) }.getOrNull() }
 
     /** Swap in the remote Prophet's words when they arrive; the local speech shows meanwhile. */
     private fun upgradeSpeech(d: DigestUseCase.Digest) {

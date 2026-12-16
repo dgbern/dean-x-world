@@ -167,12 +167,34 @@ internal class FreeWillPlanner(private val config: EngineConfig) {
 
     // ---- 3. propose ----
 
+    fun active(s: SimState) = s.creations.count { it.status == CreationStatus.BUILDING } +
+        s.terrainMods.count { it.status == CreationStatus.BUILDING && it.creationId == null } +
+        s.cultureEntities.count { it.status == CreationStatus.BUILDING }
+
+    /**
+     * Phase 8B: adopts an idea that came from outside the simulation (the AI imagination mind).
+     * It passes the same gate and becomes the same kind of project as any local idea; designers are
+     * the named citizens it credits when they exist, else chosen as for local ideas. No cooldown is
+     * set off by it beyond the usual stamp, and nothing here calls out.
+     */
+    fun adopt(s: SimState, p0: CreationProposal): String? {
+        if (!s.unlocked("GATHERINGS") || s.population < MIN_POPULATION) return "the people are not yet gathering"
+        if (active(s) >= MAX_ACTIVE) return "two projects of free will are already under way"
+        val day = TimeScale.worldDay(s.worldTimeMs)
+        val known = p0.designerIds.filter { s.citizenOrNull(it) != null }
+        val designers = known.ifEmpty {
+            val pool = inputs(s, day).designers
+            if (pool.isEmpty()) emptyList() else listOf(pool[roll(s, day.toInt(), 91) % pool.size].id)
+        }
+        val v = WorldSafetyValidator.validate(p0.copy(designerIds = designers), context(s), s.seed xor day xor 0x8B)
+        val ok = v.proposal ?: return v.reason ?: "rejected"
+        enqueue(s, ok)
+        return null
+    }
+
     private fun propose(s: SimState) {
         if (!s.unlocked("GATHERINGS") || s.population < MIN_POPULATION) return
-        val active = s.creations.count { it.status == CreationStatus.BUILDING } +
-            s.terrainMods.count { it.status == CreationStatus.BUILDING && it.creationId == null } +
-            s.cultureEntities.count { it.status == CreationStatus.BUILDING }
-        if (active >= MAX_ACTIVE) return
+        if (active(s) >= MAX_ACTIVE) return
         if (s.lastFreeWillWorldMs > 0 && s.worldTimeMs - s.lastFreeWillWorldMs < COOLDOWN_DAYS * TimeScale.DAY_MS) return
         val day = TimeScale.worldDay(s.worldTimeMs)
         if (roll(s, day.toInt(), 1) % 3 == 0) return
@@ -228,7 +250,7 @@ internal class FreeWillPlanner(private val config: EngineConfig) {
             .ifEmpty { listOf("the people") }.joinToString(" and ")
         val lineage = p.designerIds.firstOrNull()?.let { s.citizenOrNull(it) }?.base?.mentorName?.let { "Apprenticed under $it" }
         val origin = p.origin
-        val tag = if (origin == com.deanxworld.domain.model.OriginSource.AI_MIND) " (a new idea from the island's imagination)" else ""
+        val tag = if (origin == com.deanxworld.domain.model.OriginSource.AI_MIND) AI_TAG else ""
         when (p.kind) {
             ProposalKind.CREATION -> {
                 val bp = p.blueprint ?: return
@@ -329,6 +351,8 @@ internal class FreeWillPlanner(private val config: EngineConfig) {
     private object BlueprintMix { fun of(id: Long) = (com.deanxworld.domain.creation.BlueprintSanitizer.mix(id) ushr 1) }
 
     companion object {
+        /** Phase 8B: ends the Chronicle line of an idea from the AI imagination (the UI shows a badge). */
+        const val AI_TAG = " (a new idea from the island's imagination)"
         const val PREFIX = "Free will: "
         const val PRIORITY = 30
         const val MAX_ACTIVE = 2

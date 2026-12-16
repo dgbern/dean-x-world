@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
                     frontier = com.deanxworld.ui.tech.FrontierUi(viewModel::frontierPage, viewModel::expandPaper),
                     expandBulletin = viewModel::expandBulletin,
                     onCanopy = viewModel::reportCanopy,
+                    readNote = viewModel::creationNote,
                     debugContent = { modifier ->
                         val debug by debugViewModel.uiState.collectAsStateWithLifecycle()
                         DebugScreen(
@@ -65,7 +66,13 @@ class MainActivity : ComponentActivity() {
                             header = {
                                 val settings by viewModel.prophetSettings.collectAsStateWithLifecycle()
                                 val status by viewModel.prophetStatus.collectAsStateWithLifecycle()
-                                ProphetCard(settings, status, viewModel::setGeminiEnabled, viewModel::setKeyOverride, viewModel::testProphet)
+                                androidx.compose.foundation.layout.Column {
+                                    ProphetCard(settings, status, viewModel::setGeminiEnabled, viewModel::setKeyOverride, viewModel::testProphet)
+                                    val imagination by viewModel.imagination.collectAsStateWithLifecycle()
+                                    val thinking by viewModel.thinking.collectAsStateWithLifecycle()
+                                    com.deanxworld.ui.debug.ImaginationCard(imagination, thinking, viewModel::setImaginationEnabled,
+                                        viewModel::setImaginationLimit, viewModel::thinkNow)
+                                }
                             },
                         )
                     },

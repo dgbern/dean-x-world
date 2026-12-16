@@ -26,11 +26,13 @@ data class DigestSummary(
     val retirements: List<String> = emptyList(),
     /** e.g. "Constitutional Republic under President Koti Belmara". */
     val government: String? = null,
+    /** Phase 8A/8B: the people's own creations, terrain and culture (AI-imagined ones carry FreeWillPlanner.AI_TAG). */
+    val creations: List<String> = emptyList(),
 ) {
     val isEmpty: Boolean
         get() = elapsedWorldMs < MIN_WORTH_REPORTING_MS && techsUnlocked.isEmpty() && seeded.isEmpty() &&
             prototypeSuccesses.isEmpty() && prototypeFailures.isEmpty() && completedCommands.isEmpty() &&
-            civic.isEmpty() && policies.isEmpty() && retirements.isEmpty()
+            civic.isEmpty() && policies.isEmpty() && retirements.isEmpty() && creations.isEmpty()
 }
 
 /** Less than a world week away with nothing notable is not worth a briefing. */

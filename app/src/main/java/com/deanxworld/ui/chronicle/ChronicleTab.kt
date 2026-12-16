@@ -1,5 +1,7 @@
 package com.deanxworld.ui.chronicle
 
+import androidx.compose.foundation.background
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -105,7 +107,12 @@ fun ChronicleTab(
             items(shown, key = { it.id }) { e ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(TimeScale.formatWorld(e.worldTimeMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(e.message, style = MaterialTheme.typography.bodyMedium)
+                    // Phase 8B: ideas from the island's AI imagination carry a small badge.
+                    val ai = e.message.contains(com.deanxworld.domain.engine.FreeWillPlanner.AI_TAG)
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        if (ai) AiBadge()
+                        Text(if (ai) e.message.replace(com.deanxworld.domain.engine.FreeWillPlanner.AI_TAG, "") else e.message, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }
@@ -145,4 +152,15 @@ private fun BulletinSheet(b: CultureView.Bulletin, expand: suspend (CultureView.
             }
         }
     }
+}
+
+/** Phase 8B: marks an idea that came from the island's AI imagination. */
+@Composable
+fun AiBadge() {
+    Text(
+        "AI", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = Modifier.padding(end = 6.dp)
+            .background(MaterialTheme.colorScheme.tertiaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    )
 }

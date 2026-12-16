@@ -348,3 +348,51 @@ The people now conceive, design and build things nobody decreed. Everything stay
 **G. Seeing it.** Tapping a creation or terrain project shows its card: Origin "Citizen-Conceived", designers, lineage, discovery and inspiration, rules, completion year, attempts and versions, plus the "Read Story & Design Note" hook for 8B. Citizen cards show invented titles and guild membership. The Prophet's live world carries a bounded `CreationFacts` (counts, latest 3, rising, culture, AI items) to Gemini and the offline Prophet, which answers in English, Filipino and Taglish ("Ano yung bagong naisip ng mga tao?") without taking over decrees.
 
 **H. Budgets measured.** Free will adds 2.6 ms to a 7-real-day catch-up with 150 creations (30.8 vs 28.2 ms on JVM; 7 world days: 0.65 ms). Island frame with 60 creations, 24 terrain projects, 24 accents and 8 craft at night in rain with fireworks: p95 2.09 ms on the phone (budget 4 ms).
+
+## 14. Phase 8B: The Autonomous AI Imagination Mind (Gemini Flash-Lite)
+
+The island's citizens can now dream with a remote mind as well as the local one (§13). The mind is a
+guest: everything it proposes goes through the same validator, sanitizer, friction, trial and staging
+as a local free-will idea, and the world never waits for it.
+
+### A. Where and when it thinks (`ImaginationUseCase`, `MainViewModel.imaginationLoop`)
+- Only while the app is in front (`repeatOnLifecycle(STARTED)`), only online (validated network), one
+  thought every 3–5 real minutes (random), never closer than 3 minutes, and never during a chat turn.
+- Never from ticks, catch-up, advance or migration: the engine has no network, and the tests assert
+  zero calls across a 5-year advance and 20 live ticks.
+- A thought is not spent when the people already have two ideas under way (`freeWillHasRoom`).
+- The call runs outside the world lock (25 s timeout), so live ticks and chat never wait on it.
+
+### B. Budget (`ImaginationBudget`, `data/imagination/ImaginationPrefs`)
+- SharedPreferences `imagination_settings`, no Room change: enabled, daily limit (default 25, 0–60),
+  used today, local day key, rest-until, last outcome. The count resets at local midnight.
+- Daily-quota 429: rest until local midnight. Other 429/5xx: rest 10 min. Network: rest 5 min. No
+  popups; the people's own (local) free will carries on.
+- `GeminiImaginationMind` is its own HTTP client with its own rest state. It never touches
+  `GeminiProphetRepository`'s exhaustion map, so the Prophet's chat (5.2), research (5.3) and PDFs never
+  count toward, and are never blocked by, this budget.
+
+### C. The prompt and the reply (`ImaginationPrompt`)
+- System: a benevolent brief (peaceful, uplifting, grounded in the island's real era and breakthroughs;
+  no weapons, harm, conquest or real-world brands) plus the JSON schema of a `CreationProposal`.
+- User: a compact snapshot (era, year, population, towns, recent breakthroughs, existing creations,
+  mood) and 2–3 named citizens as muses. Reply MIME type `application/json`.
+- Two safety layers: the prompt, then `CreationProposal.fromJson` → `WorldSafetyValidator` →
+  `BlueprintSanitizer` → `FreeWillPlanner.adopt`. Anything malformed, hostile or out of bounds is
+  dropped silently (a bad reply still counts as a thought, so a broken model cannot loop).
+- Adopted ideas carry `OriginSource.AI_MIND`, real designers (named muses, else a hashed pick), and the
+  Chronicle tag `FreeWillPlanner.AI_TAG`, which the Chronicle and Digest show as an "AI" badge.
+
+### D. Story & Design Notes (`CreationNoteUseCase`)
+- Inspector button "Read Story & Design Note (Gemini)" on any creation, terrain project or tradition.
+- Uses the 5.3 research path (never the thought budget). A Gemini note is cached in
+  `cachedNoteMarkdown`; otherwise an honest offline note from the facts is shown, uncached, so the next
+  online open can still fetch the real one. Copy and Save PDF use the 5.3 deliverable viewer.
+
+### E. Settings and the Prophet
+- Settings card: Pause/Resume, daily-limit slider, "X / N AI thoughts used today", "Trigger 1 Citizen
+  Thought Now" (ignores the 3-minute gap, not the budget), last outcome.
+- `CreationFacts` (counts + latest 3 AI items) reaches both Prophets, so "Ano yung bagong naisip ng mga
+  tao?" and its English and Taglish forms are answered with the AI ideas by name.
+- "Reset world" in Settings now needs a typed RESET confirmation (a one-tap reset erased a live world
+  during 8B testing; it was restored from the pre-install backup).

@@ -85,6 +85,28 @@ class SimulationEngine(private val config: EngineConfig = EngineConfig()) {
         )
     }
 
+    /** Phase 8B: the result of adopting an outside idea; [rejected] says why it was dropped. */
+    data class Adoption(val snapshot: WorldSnapshot?, val events: List<com.deanxworld.domain.model.SimEvent>, val rejected: String?)
+
+    /**
+     * Phase 8B: makes an AI-imagined idea a real free-will project at the current moment, through
+     * the same safety gate as local ideas. Pure: no time passes and nothing calls out.
+     */
+    fun adopt(snapshot: WorldSnapshot, proposal: com.deanxworld.domain.creation.CreationProposal): Adoption {
+        val s = SimState(snapshot)
+        val why = freeWill.adopt(s, proposal)
+        if (why != null) return Adoption(null, emptyList(), why)
+        planner.plan(s)
+        allocator.allocate(s)
+        return Adoption(s.toSnapshot(s.worldTimeMs), s.events.toList(), null)
+    }
+
+    /** Phase 8B: whether free will has room for one more idea right now (no cost, no side effects). */
+    fun freeWillHasRoom(snapshot: WorldSnapshot): Boolean {
+        val s = SimState(snapshot)
+        return s.unlocked("GATHERINGS") && s.population >= FreeWillPlanner.MIN_POPULATION && freeWill.active(s) < FreeWillPlanner.MAX_ACTIVE
+    }
+
     /** Advance by a real-time delta at the world's time scale. */
     fun advanceReal(snapshot: WorldSnapshot, realDeltaMs: Long): AdvanceResult =
         advance(snapshot, snapshot.world.worldTimeMs + TimeScale.realToWorldMs(realDeltaMs, snapshot.world.timeScale))

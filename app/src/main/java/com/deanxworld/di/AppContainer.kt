@@ -68,6 +68,21 @@ class AppContainer(context: Context) {
     val frontier = com.deanxworld.domain.usecase.FrontierPaperUseCase(session)
     val bulletins = com.deanxworld.domain.usecase.BulletinUseCase(session)
 
+    /** Phase 8B: the imagination mind (its own quota in app preferences; never used by ticks or catch-up). */
+    val imaginationPrefs = com.deanxworld.data.imagination.ImaginationPrefs(context)
+    private val connectivity = context.applicationContext.getSystemService(android.net.ConnectivityManager::class.java)
+    val imagination = com.deanxworld.domain.usecase.ImaginationUseCase(
+        session,
+        mind = { prophetSettings.apiKey()?.takeIf { prophetSettings.enabled() }?.let { com.deanxworld.data.imagination.GeminiImaginationMind(it) } },
+        store = imaginationPrefs,
+        online = {
+            runCatching {
+                connectivity?.getNetworkCapabilities(connectivity.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            }.getOrDefault(false)
+        },
+    )
+    val creationNotes = com.deanxworld.domain.usecase.CreationNoteUseCase(session)
+
     /** Write any finished works that are due. Never blocks the caller; failures fall back locally. */
     fun generateArtifactsInBackground() {
         appScope.launch { runCatching { artifacts.generatePending() } }

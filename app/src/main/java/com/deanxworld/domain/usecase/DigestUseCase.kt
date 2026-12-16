@@ -48,6 +48,9 @@ class DigestUseCase(private val session: WorldSession) {
             },
             policies = messages(SimEventType.POLICY_PASSED),
             retirements = messages(SimEventType.CITIZEN_RETIRED),
+            creations = events.filter {
+                it.type in setOf(SimEventType.CREATION_PROPOSED, SimEventType.CREATION_COMPLETED, SimEventType.TERRAIN_SHAPED, SimEventType.CULTURE_FOUNDED)
+            }.map { it.message }.takeLast(12),
             government = s.civic.government?.let { g -> "${g.form.label} under ${com.deanxworld.domain.engine.Governance.leaderLine(g)}" },
         )
         // The offline speech is instant; speak() can upgrade it with the remote Prophet afterwards.

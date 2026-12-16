@@ -98,6 +98,7 @@ fun MainScreen(
     frontier: com.deanxworld.ui.tech.FrontierUi = com.deanxworld.ui.tech.FrontierUi(),
     expandBulletin: suspend (com.deanxworld.domain.usecase.CultureView.Bulletin) -> com.deanxworld.domain.usecase.BulletinUseCase.Article? = { null },
     onCanopy: (Int) -> Unit = {},
+    readNote: (suspend (String) -> com.deanxworld.domain.usecase.CreationNoteUseCase.Note?)? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.WORLD) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
@@ -156,7 +157,7 @@ fun MainScreen(
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 } else {
                     when (tab) {
-                        Tab.WORLD -> WorldTab(snapshot, state.events, { onOpenWork(it) }, state.landmarkWorks, state.remodels, onOpenArchive = { showArchive = true }, onCanopy = onCanopy)
+                        Tab.WORLD -> WorldTab(snapshot, state.events, { onOpenWork(it) }, state.landmarkWorks, state.remodels, onOpenArchive = { showArchive = true }, onCanopy = onCanopy, readNote = readNote)
                         Tab.CIVIC -> CivicTab(snapshot, loadElders, countElders)
                         Tab.PROJECTS -> ProjectsTab(snapshot, state.commands, state.preferences, onOpenWork, onForgetPreference)
                         Tab.TECH -> TechTreeTab(snapshot, frontier)
@@ -250,6 +251,16 @@ private fun DigestCard(digest: DigestUseCase.Digest, onDismiss: () -> Unit, modi
             if (d.civic.isNotEmpty()) {
                 Heading("Towns and government")
                 d.civic.takeLast(8).forEach { Bullet(it) }
+            }
+            if (d.creations.isNotEmpty()) {
+                Heading("The people's own ideas")
+                d.creations.takeLast(8).forEach { line ->
+                    val tag = com.deanxworld.domain.engine.FreeWillPlanner.AI_TAG
+                    if (line.contains(tag)) Row(verticalAlignment = Alignment.CenterVertically) {
+                        com.deanxworld.ui.chronicle.AiBadge()
+                        Text(line.replace(tag, ""), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 1.dp))
+                    } else Bullet(line)
+                }
             }
             if (d.policies.isNotEmpty()) {
                 Heading("Policies passed")

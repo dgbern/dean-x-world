@@ -53,4 +53,22 @@ class PdfExportTest {
         assertTrue(pages >= 1)
         assertEquals("%PDF", file.readBytes().copyOfRange(0, 4).toString(Charsets.US_ASCII))
     }
+
+    /** Phase 8B: a creation's Story & Design Note (offline and Gemini-shaped) exports through the same PDF path. */
+    @Test fun creationNoteExportsAsPdf() {
+        val facts = com.deanxworld.domain.usecase.CreationNoteUseCase.Facts(
+            "Lantern Bridge Garden", "Structure", listOf("Origin" to "Citizen-Conceived (AI Imagination)", "Designers" to "Mara Quill", "Design" to "Moonlit palette, 2×2 tiles"),
+            "A garden of lanterns where neighbours meet at dusk", null,
+        )
+        for ((name, md) in listOf(
+            "note-offline.pdf" to com.deanxworld.domain.usecase.CreationNoteUseCase.local(facts),
+            "note-gemini.pdf" to "# Lantern Bridge Garden\n\n" + "The idea came at dusk. ".repeat(60) + "\n\n## Design notes\n\n- Moonlit palette\n- Lanterns that sway\n",
+        )) {
+            val doc = MarkdownPdf.Doc(facts.title, md, "Dean x World · Citizen-Conceived")
+            val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, name)
+            val pages = file.outputStream().use { MarkdownPdf.write(doc, it) }
+            assertTrue(pages >= 1)
+            assertEquals("%PDF", file.readBytes().copyOfRange(0, 4).toString(Charsets.US_ASCII))
+        }
+    }
 }

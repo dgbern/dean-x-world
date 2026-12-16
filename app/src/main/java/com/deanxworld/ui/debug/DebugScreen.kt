@@ -122,7 +122,10 @@ fun DebugScreen(
                         label = { Text("Force fail") },
                     )
                 }
-                TextButton(enabled = !state.busy, onClick = onReset) { Text("Reset world") }
+                // Wiping the world takes a confirmation: one stray tap must never erase centuries of history.
+                var confirmReset by remember { mutableStateOf(false) }
+                TextButton(enabled = !state.busy, onClick = { confirmReset = true }) { Text("Reset world…") }
+                if (confirmReset) ResetWorldDialog(onConfirm = { confirmReset = false; onReset() }, onDismiss = { confirmReset = false })
             }
         }
         item { PopulationCard(state) }
@@ -285,4 +288,23 @@ private fun Line(label: String, value: String) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
         Text(value, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
     }
+}
+
+/** Asks twice before a reset: the Year and population are named, and the safe choice is the default. */
+@Composable
+internal fun ResetWorldDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Erase this whole world?") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                Text("Every citizen, elder, creation, chat and artifact will be deleted and a new island begins at Year 0. This cannot be undone.")
+                Text("Type RESET to confirm.", modifier = Modifier.padding(top = 8.dp))
+                androidx.compose.material3.OutlinedTextField(value = typed, onValueChange = { typed = it.take(10) }, singleLine = true)
+            }
+        },
+        confirmButton = { TextButton(enabled = typed.trim() == "RESET", onClick = onConfirm) { Text("Erase world") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep my world") } },
+    )
 }

@@ -1,5 +1,11 @@
 package com.deanxworld.ui.world
 
+import androidx.compose.foundation.rememberScrollState
+
+import androidx.compose.foundation.verticalScroll
+
+import androidx.compose.foundation.layout.heightIn
+
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,9 +80,12 @@ fun WorldTab(
     remodels: List<com.deanxworld.domain.model.BuildingRemodel> = emptyList(),
     onOpenArchive: () -> Unit = {},
     onCanopy: (Int) -> Unit = {},
-    onReadNote: ((String) -> Unit)? = null,
+    readNote: (suspend (String) -> com.deanxworld.domain.usecase.CreationNoteUseCase.Note?)? = null,
 ) {
     val seed = snapshot.world.rngSeed
+    var noteRef by remember { mutableStateOf<String?>(null) }
+    val onReadNote: ((String) -> Unit)? = readNote?.let { { ref: String -> noteRef = ref } }
+    noteRef?.let { ref -> readNote?.let { r -> CreationNoteSheet(ref, r) { noteRef = null } } }
     // Island once per world; town only when its coarse inputs change; plans whenever the world ticks.
     val map by produceState<IslandMap?>(null, seed) {
         value = withContext(Dispatchers.Default) { IslandGenerator.generate(seed) }
@@ -336,6 +345,35 @@ private fun ThingCardView(
         // Phase 8A hook, opened in 8B: the creation's Story & Design Note.
         if (card.noteRef != null && onReadNote != null) {
             FilledTonalButton(onClick = { onReadNote(card.noteRef) }, modifier = Modifier.padding(top = 6.dp)) { Text("Read Story & Design Note (Gemini)") }
+        }
+    }
+}
+
+/** Phase 8B: a creation's Story & Design Note (Gemini, cached; or the honest offline note), with Copy and PDF. */
+@Composable
+private fun CreationNoteSheet(ref: String, read: suspend (String) -> com.deanxworld.domain.usecase.CreationNoteUseCase.Note?, onClose: () -> Unit) {
+    var note by remember(ref) { mutableStateOf<com.deanxworld.domain.usecase.CreationNoteUseCase.Note?>(null) }
+    var done by remember(ref) { mutableStateOf(false) }
+    LaunchedEffect(ref) { note = read(ref); done = true }
+    val actions = com.deanxworld.ui.export.rememberDeliverableActions()
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.fillMaxWidth(0.94f).then(Modifier.heightIn(max = 680.dp)), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
+                val n = note
+                when {
+                    n == null && !done -> Text("Gathering the designers' story…", style = MaterialTheme.typography.bodyMedium)
+                    n == null -> Text("This note could not be found.", style = MaterialTheme.typography.bodyMedium)
+                    else -> {
+                        Text(
+                            if (n.source == com.deanxworld.domain.usecase.FrontierPaperUseCase.GEMINI) "Story & Design Note" + (if (n.cached) " · saved" else "") else "Offline note",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        com.deanxworld.ui.export.DeliverableButtons(actions, n.markdown, com.deanxworld.ui.export.MarkdownPdf.Doc(n.title, n.markdown, "Dean x World · Citizen-Conceived"))
+                        com.deanxworld.ui.export.MarkdownText(n.markdown, Modifier.padding(top = 6.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = onClose) { Text("Close") } }
+            }
         }
     }
 }
