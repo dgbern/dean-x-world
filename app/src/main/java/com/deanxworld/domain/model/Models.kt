@@ -32,6 +32,14 @@ data class WorldState(
     val mineralBoostUntilWorldMs: Long = 0,
     /** Phase 7: when the last expedition set out (0 = never). */
     val lastExpeditionWorldMs: Long = 0,
+    /** Phase 8A: bumped whenever a creation or terrain project is committed; the island re-bakes on it. */
+    val mapVisualRevision: Int = 0,
+    /** Phase 8A: the O(1) aggregate of every standing creation's bounded system modifiers. */
+    val systemMods: com.deanxworld.domain.creation.SystemMods = com.deanxworld.domain.creation.SystemMods.NONE,
+    /** Phase 8A: green canopy share of the land in per mille, as the island last measured it (-1 = unknown). */
+    val canopyPermille: Int = -1,
+    /** Phase 8A: when the people last conceived a free-will project (0 = never). */
+    val lastFreeWillWorldMs: Long = 0,
 )
 
 data class Role(
@@ -265,6 +273,8 @@ enum class SimEventType {
     CITIZEN_RETRAINED, GRID_STRAINED, FRONTIER_OPENED, FRONTIER_BREAKTHROUGH,
     // Phase 7
     FESTIVAL, EXPEDITION_DEPARTED, EXPEDITION_RETURNED,
+    // Phase 8A
+    CREATION_PROPOSED, CREATION_COMPLETED, CREATION_SETBACK, TERRAIN_SHAPED, CULTURE_FOUNDED, PROFESSION_PASSED,
 }
 
 enum class NeedReason { SPECIALIST_ABSENT, PROTOTYPE_FAILURE, PARENT_OF, DEBUG }
@@ -323,6 +333,8 @@ data class WorldSnapshot(
     val frontier: FrontierState = FrontierState(),
     /** Phase 7: expeditions, newest last (bounded: the repository keeps the last [Expedition.KEEP]). */
     val expeditions: List<Expedition> = emptyList(),
+    /** Phase 8A: citizen-conceived creations, terrain projects and culture. */
+    val creations: CreationState = CreationState(),
 )
 
 // ---- Phase 7: expeditions ----

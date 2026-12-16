@@ -65,9 +65,12 @@ internal class CulturePlanner(private val config: EngineConfig) {
         const val KIND_OPENING = "OPENING"
         const val KIND_HOMECOMING = "HOMECOMING"
         const val KIND_FOUNDING = "FOUNDING"
+        /** Phase 8A: a citizen-built gathering place opens; a citizen-invented tradition is held. */
+        const val KIND_CREATION = "CREATION"
+        const val KIND_TRADITION = "TRADITION"
         private val RANK = mapOf(
             KIND_FLIGHT to 9, KIND_GOVERNMENT to 8, KIND_ERA to 7, KIND_BREAKTHROUGH to 6, KIND_OPENING to 6,
-            KIND_ELECTION to 5, KIND_HOMECOMING to 4, KIND_FOUNDING to 3,
+            KIND_ELECTION to 5, KIND_HOMECOMING to 4, KIND_CREATION to 4, KIND_FOUNDING to 3, KIND_TRADITION to 2,
         )
         val MAJOR = setOf(
             "WRITING", "ELECTRICITY", "COMPUTING", "ARTIFICIAL_INTELLIGENCE", "ROCKETRY", "FUSION_POWER",

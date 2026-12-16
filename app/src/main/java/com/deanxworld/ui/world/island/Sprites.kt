@@ -728,6 +728,7 @@ object SpriteFor {
         Kind.CONTROL_TOWER -> Sprites.CONTROL_TOWER
         Kind.HANGAR -> Sprites.HANGAR
         Kind.TRAM_STOP -> Sprites.TRAM_STOP
-        Kind.PARK, Kind.MEGASTRUCTURE, Kind.BRIDGE, Kind.PIER, Kind.RUNWAY -> null
+        Kind.CREATION -> s.blueprint?.let { BlueprintRaster.sprite(it) }
+        Kind.PARK, Kind.MEGASTRUCTURE, Kind.BRIDGE, Kind.PIER, Kind.RUNWAY, Kind.TERRAIN -> null
     }
 }

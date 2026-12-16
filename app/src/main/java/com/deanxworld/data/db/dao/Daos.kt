@@ -211,3 +211,21 @@ interface FrontierDao {
     @Query("DELETE FROM frontier_tech_node") suspend fun deleteAll()
 }
 
+
+/** Phase 8A: creations, terrain projects and culture (bounded by the free-will planner's caps). */
+@Dao
+interface CreationDao {
+    @Query("SELECT * FROM custom_creation ORDER BY id") suspend fun creations(): List<com.deanxworld.data.db.entity.CustomCreationEntity>
+    @Query("SELECT * FROM terrain_mod ORDER BY id") suspend fun terrain(): List<com.deanxworld.data.db.entity.TerrainModEntity>
+    @Query("SELECT * FROM custom_culture_entity ORDER BY id") suspend fun culture(): List<com.deanxworld.data.db.entity.CustomCultureEntityEntity>
+    @Upsert suspend fun upsertCreations(items: List<com.deanxworld.data.db.entity.CustomCreationEntity>)
+    @Upsert suspend fun upsertTerrain(items: List<com.deanxworld.data.db.entity.TerrainModEntity>)
+    @Upsert suspend fun upsertCulture(items: List<com.deanxworld.data.db.entity.CustomCultureEntityEntity>)
+    @Query("UPDATE custom_creation SET cachedNoteMarkdown = :md WHERE id = :id") suspend fun setCreationNote(id: Long, md: String)
+    @Query("UPDATE terrain_mod SET cachedNoteMarkdown = :md WHERE id = :id") suspend fun setTerrainNote(id: Long, md: String)
+    @Query("UPDATE custom_culture_entity SET cachedNoteMarkdown = :md WHERE id = :id") suspend fun setCultureNote(id: Long, md: String)
+    @Query("UPDATE world_state SET canopyPermille = :permille WHERE id = 1") suspend fun setCanopy(permille: Int)
+    @Query("DELETE FROM custom_creation") suspend fun deleteCreations()
+    @Query("DELETE FROM terrain_mod") suspend fun deleteTerrain()
+    @Query("DELETE FROM custom_culture_entity") suspend fun deleteCulture()
+}

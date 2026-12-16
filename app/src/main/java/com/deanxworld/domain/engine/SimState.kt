@@ -167,6 +167,19 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
     override fun mineralBoost() = mineralBoostUntilWorldMs > worldTimeMs
     val seed get() = baseWorld.rngSeed
 
+    // ---- Phase 8A: free will (bounded lists; only BUILDING rows are worked on) ----
+    val creations: MutableList<com.deanxworld.domain.model.CustomCreation> = snapshot.creations.creations.sortedBy { it.id }.toMutableList()
+    val terrainMods: MutableList<com.deanxworld.domain.model.TerrainMod> = snapshot.creations.terrain.sortedBy { it.id }.toMutableList()
+    val cultureEntities: MutableList<com.deanxworld.domain.model.CustomCultureEntity> = snapshot.creations.culture.sortedBy { it.id }.toMutableList()
+    var nextCreationId: Long = (creations.maxOfOrNull { it.id } ?: 0L) + 1
+    var nextTerrainId: Long = (terrainMods.maxOfOrNull { it.id } ?: 0L) + 1
+    var nextCultureId: Long = (cultureEntities.maxOfOrNull { it.id } ?: 0L) + 1
+    var mapVisualRevision = baseWorld.mapVisualRevision
+    var systemMods = baseWorld.systemMods
+    val canopyPermille = baseWorld.canopyPermille
+    var lastFreeWillWorldMs = baseWorld.lastFreeWillWorldMs
+    override fun mods() = systemMods
+
     /** Constant between events: recomputed once per engine step, so split advances stay identical. */
     fun refreshModifiers() {
         speedBp = Institutions.speedBp(this)
@@ -277,6 +290,7 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
             festivalName = festivalName, festivalKind = festivalKind, festivalUntilWorldMs = festivalUntilWorldMs,
             unlockedMotifs = unlockedMotifs.toSet(), floraPalettes = floraPalettes.toSet(),
             mineralBoostUntilWorldMs = mineralBoostUntilWorldMs, lastExpeditionWorldMs = lastExpeditionWorldMs,
+            mapVisualRevision = mapVisualRevision, systemMods = systemMods, lastFreeWillWorldMs = lastFreeWillWorldMs,
         ),
         roles = roles.toList(),
         citizens = citizens.map { it.toModel() },
@@ -295,6 +309,7 @@ internal class SimState(snapshot: WorldSnapshot) : WorldView {
             depths = HashMap(frontierDepths), pairCounts = HashMap(frontierPairCounts), effectPoints = HashMap(effectPointsMap),
         ),
         expeditions = expeditions.takeLast(com.deanxworld.domain.model.Expedition.KEEP),
+        creations = com.deanxworld.domain.model.CreationState(creations.toList(), terrainMods.toList(), cultureEntities.toList()),
     )
 
     companion object {

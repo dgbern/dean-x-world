@@ -97,6 +97,7 @@ fun MainScreen(
     countElders: suspend () -> Int = { 0 },
     frontier: com.deanxworld.ui.tech.FrontierUi = com.deanxworld.ui.tech.FrontierUi(),
     expandBulletin: suspend (com.deanxworld.domain.usecase.CultureView.Bulletin) -> com.deanxworld.domain.usecase.BulletinUseCase.Article? = { null },
+    onCanopy: (Int) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.WORLD) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
@@ -155,7 +156,7 @@ fun MainScreen(
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 } else {
                     when (tab) {
-                        Tab.WORLD -> WorldTab(snapshot, state.events, { onOpenWork(it) }, state.landmarkWorks, state.remodels, onOpenArchive = { showArchive = true })
+                        Tab.WORLD -> WorldTab(snapshot, state.events, { onOpenWork(it) }, state.landmarkWorks, state.remodels, onOpenArchive = { showArchive = true }, onCanopy = onCanopy)
                         Tab.CIVIC -> CivicTab(snapshot, loadElders, countElders)
                         Tab.PROJECTS -> ProjectsTab(snapshot, state.commands, state.preferences, onOpenWork, onForgetPreference)
                         Tab.TECH -> TechTreeTab(snapshot, frontier)

@@ -47,6 +47,8 @@ enum class Kind {
     PIER, RUNWAY, CONTROL_TOWER, HANGAR, TRAM_STOP,
     // Infrastructure you can tap.
     BRIDGE,
+    // Phase 8A: citizen-conceived creations (drawn from their blueprint) and terrain projects (a tap target).
+    CREATION, TERRAIN,
 }
 
 /**
@@ -79,6 +81,10 @@ data class Structure(
     val civicKey: String? = null,
     /** Phase 6A: protected by the Heritage Zone. */
     val heritage: Boolean = false,
+    /** Phase 8A: the creation or terrain project this is, and the creation's blueprint. */
+    val creationId: Long? = null,
+    val terrainId: Long? = null,
+    val blueprint: com.deanxworld.domain.creation.VisualBlueprint? = null,
 )
 
 /** Phase 6A: civic life as the island needs it (coarse: changes only when a work starts or opens). */
@@ -175,6 +181,10 @@ data class TownInputs(
     val remodels: Map<String, RemodelLook> = emptyMap(),
     /** Phase 6A: towns, the seat of government, the library and the heritage zone. */
     val civic: CivicTown = CivicTown(),
+    /** Phase 8A: creations and terrain projects (change only when one is proposed, set back or committed). */
+    val creations: List<CreationLook> = emptyList(),
+    val terrain: List<TerrainLook> = emptyList(),
+    val mapRevision: Int = 0,
 ) {
     data class Decreed(val projectId: Long, val title: String, val builtAtWorldMs: Long?, val styleFlavor: String?)
 
@@ -239,6 +249,22 @@ data class TownInputs(
                     leader = s.civic.government?.let { com.deanxworld.domain.engine.Governance.leaderLine(it) },
                     lessons = s.civic.lessons.sumOf { it.failures } / 5 * 5,
                 ),
+                creations = s.creations.creations.map { c ->
+                    CreationLook(
+                        c.id, c.kind, c.title, c.siteKey, c.blueprint, c.status == com.deanxworld.domain.model.CreationStatus.BUILDING,
+                        c.projectId, c.version, c.proposedAtWorldMs,
+                        c.rules.filter { it.type == com.deanxworld.domain.creation.RuleType.CUSTOM_TRANSIT_CRAFT && it.craft != null }.map { it.craft!! to it.amount },
+                        c.rules.firstOrNull { it.type == com.deanxworld.domain.creation.RuleType.GATHERING_HUB }?.amount ?: 0,
+                    )
+                },
+                terrain = s.creations.terrain.map { t ->
+                    TerrainLook(
+                        t.id, t.kind, t.name, t.tiles, t.siteKey, t.status == com.deanxworld.domain.model.CreationStatus.BUILDING, t.projectId,
+                        t.creationId, t.proposedAtWorldMs,
+                        t.rules.filter { it.type == com.deanxworld.domain.creation.RuleType.CUSTOM_TRANSIT_CRAFT && it.craft != null }.map { it.craft!! to it.amount },
+                    )
+                },
+                mapRevision = s.world.mapVisualRevision,
             )
         }
     }
@@ -262,6 +288,8 @@ class Town(
     val zones: Map<com.deanxworld.domain.model.CivicKey, Pair<Int, Int>> = emptyMap(),
     /** Phase 7: roads between the towns, the pier and the airport; null until the people build any. */
     val transport: TransportLayout? = null,
+    /** Phase 8A: terrain projects, accents, craft and hubs; and the green canopy share. */
+    val freeWill: FreeWillLayout? = null,
 ) {
     val houses = structures.filter { it.kind.ordinal <= Kind.ECO_TOWER.ordinal }
     val parks = structures.filter { it.kind == Kind.PARK || it.kind == Kind.FOUNTAIN || it.kind == Kind.LANDMARK || it.kind == Kind.STATUE }
@@ -772,8 +800,10 @@ class TownPlanner(private val map: IslandMap, private val inp: TownInputs) {
                 i = j + 1
             }
         }
+        // Phase 8A: free will goes last, over everything the town already is, inside the safety masks.
+        val freeWill = CreationPlacer(map, used, roadTile, structures, districtAt, zones, transport, inp.creations, inp.terrain).place()
         tagRemodels()
-        return Town(map, inp, roads, roadType, woodenBridges, structures.sortedBy { it.y }, grounds, wires.toFloatArray(), conduits, districtAt, districtRoad, zones, transport)
+        return Town(map, inp, roads, roadType, woodenBridges, structures.sortedBy { it.y }, grounds, wires.toFloatArray(), conduits, districtAt, districtRoad, zones, transport, freeWill)
     }
 
     private fun houses() = structures.filter { it.kind.ordinal <= Kind.ECO_TOWER.ordinal }

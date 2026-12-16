@@ -49,6 +49,11 @@ data class WorldStateEntity(
     val floraPalettes: String = "",
     val mineralBoostUntilWorldMs: Long = 0,
     val lastExpeditionWorldMs: Long = 0,
+    // v10: free will
+    val mapVisualRevision: Int = 0,
+    val systemMods: String = "",
+    val canopyPermille: Int = -1,
+    val lastFreeWillWorldMs: Long = 0,
 )
 
 @Entity(tableName = "role")
@@ -346,3 +351,72 @@ data class PairCount(val pairId: String, val n: Int)
 data class LineDepth(val pairId: String, val mechanism: String, val depth: Int)
 data class EffectCount(val effect: String, val n: Int)
 
+
+/** Phase 8A (v10): a citizen-conceived creation (blueprint and rules as sanitized JSON). */
+@Entity(tableName = "custom_creation", indices = [Index("status")])
+data class CustomCreationEntity(
+    @PrimaryKey val id: Long,
+    val kind: String,
+    val title: String,
+    val summary: String,
+    val blueprintJson: String,
+    val rulesJson: String,
+    val status: String,
+    val projectId: Long?,
+    val designers: String,
+    val lineage: String?,
+    val inspiration: String?,
+    val linkedDiscoveryId: String?,
+    val proposedAtWorldMs: Long,
+    val completedAtWorldMs: Long?,
+    val attempt: Int,
+    val version: Int,
+    val siteKey: String?,
+    // Phase 8B fields, nullable so 8B needs no migration (null origin = LOCAL).
+    val originSource: String?,
+    val inspirationSummary: String?,
+    val cachedNoteMarkdown: String?,
+)
+
+/** Phase 8A (v10): an additive terrain project (the generated island itself never changes). */
+@Entity(tableName = "terrain_mod", indices = [Index("status")])
+data class TerrainModEntity(
+    @PrimaryKey val id: Long,
+    val kind: String,
+    val name: String,
+    val status: String,
+    val projectId: Long?,
+    val tiles: Int,
+    val rulesJson: String,
+    val siteKey: String?,
+    val creationId: Long?,
+    val designers: String,
+    val proposedAtWorldMs: Long,
+    val completedAtWorldMs: Long?,
+    val attempt: Int,
+    val originSource: String?,
+    val inspirationSummary: String?,
+    val cachedNoteMarkdown: String?,
+)
+
+/** Phase 8A (v10): a profession, guild, tradition or civic charter the people invented. */
+@Entity(tableName = "custom_culture_entity", indices = [Index("status")])
+data class CustomCultureEntityEntity(
+    @PrimaryKey val id: Long,
+    val type: String,
+    val name: String,
+    val description: String,
+    val rulesJson: String,
+    val status: String,
+    val projectId: Long?,
+    val founder: String,
+    val roleId: String?,
+    val holderId: Long?,
+    val holderName: String?,
+    val foundedAtWorldMs: Long,
+    val lastHeldWorldMs: Long,
+    val creationId: Long?,
+    val originSource: String?,
+    val inspirationSummary: String?,
+    val cachedNoteMarkdown: String?,
+)

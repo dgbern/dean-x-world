@@ -33,6 +33,10 @@ interface WorldRepository {
     /** Phase 7: the cached full article for one newspaper bulletin, if one was ever written. */
     suspend fun bulletinArticle(periodKey: String): com.deanxworld.domain.model.BulletinArticle? = null
     suspend fun saveBulletinArticle(a: com.deanxworld.domain.model.BulletinArticle, realMs: Long) {}
+    /** Phase 8A/8B: cache a Story & Design Note for a creation ("C"), terrain project ("T") or culture entity ("U"). */
+    suspend fun saveCreationNote(kind: String, id: Long, markdown: String) {}
+    /** Phase 8A: the island reports its green canopy share (per mille); the people steer by it. */
+    suspend fun setCanopy(permille: Int) {}
 
     /** Deletes everything, then saves [snapshot]. */
     suspend fun replaceWorld(snapshot: WorldSnapshot, newEvents: List<SimEvent>)

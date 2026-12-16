@@ -23,6 +23,8 @@ interface WorldView {
     fun weather(): WeatherAvg = WeatherAvg.CALM
     /** Phase 7: an expedition's rare minerals are still speeding research. */
     fun mineralBoost(): Boolean = false
+    /** Phase 8A: the persisted, clamped aggregate of standing creations' system modifiers. */
+    fun mods(): com.deanxworld.domain.creation.SystemMods = com.deanxworld.domain.creation.SystemMods.NONE
 }
 
 class SnapshotView(private val s: WorldSnapshot) : WorldView {
@@ -37,6 +39,7 @@ class SnapshotView(private val s: WorldSnapshot) : WorldView {
     private val avg by lazy { Weather.forGrid(s.world.rngSeed, TimeScale.worldDay(s.world.worldTimeMs)) }
     override fun weather() = avg
     override fun mineralBoost() = s.world.mineralBoostUntilWorldMs > s.world.worldTimeMs
+    override fun mods() = s.world.systemMods
 }
 
 /** Saturating curve: approaches [max] but never reaches it. Integer, deterministic. */
@@ -119,6 +122,9 @@ object Grid {
         supply += supply * gain / 100
         weather += weather * gain / 100
         supply += weather
+        // Phase 8A: citizen-built clean generation only ever adds (never negative, capped).
+        val creationKw = if (powerKnown) w.mods().power.toLong().coerceIn(0L, com.deanxworld.domain.creation.ModTarget.POWER.total.toLong()) else 0L
+        supply += creationKw
         var demand = civicKw + extraLoadKw
         for ((k, kw) in loadKw) if (w.established(k)) demand += kw
         for ((k, kw) in transportKw) if (w.established(k)) demand += kw
@@ -129,6 +135,7 @@ object Grid {
         var water = civicWater * 13 / 10 + LEGACY_WATER_HEADROOM
         if (w.established(CivicKey.WATER_PLANT)) water += WATER_PLANT_M3 * (if (w.unlocked("WATER_RECYCLING")) 130 else 100) / 100
         water += water * waterGainPct(w) / 100
+        water += w.mods().water.toLong().coerceIn(0L, com.deanxworld.domain.creation.ModTarget.WATER.total.toLong())
         var load = civicWater
         for ((k, m3) in coolingM3) if (w.established(k)) load += m3
 
@@ -165,6 +172,8 @@ object Institutions {
         r += saturate(w.effectPoints(FrontierEffect.RESEARCH).toLong(), 4_000, 10)
         // Phase 7: rare minerals from an expedition, for a while; the total still saturates under 3x.
         if (w.mineralBoost()) r += MINERAL_BP
+        // Phase 8A: reading arbors, star spires and charters; clamped, and the total still saturates under 3x.
+        r += w.mods().research.toLong().coerceIn(0L, com.deanxworld.domain.creation.ModTarget.RESEARCH.total.toLong())
         return r
     }
 
@@ -189,7 +198,8 @@ object Medicine {
     /** Monotonic: only knowledge and buildings, never headcount, so lifespans never shrink back. */
     private fun lasting(w: WorldView): Long =
         weights.entries.sumOf { (id, wt) -> if (w.unlocked(id)) wt else 0L } +
-            (if (w.established(CivicKey.TEACHING_HOSPITAL)) 3 else 0) + w.effectPoints(com.deanxworld.domain.model.FrontierEffect.MEDICAL)
+            (if (w.established(CivicKey.TEACHING_HOSPITAL)) 3 else 0) + w.effectPoints(com.deanxworld.domain.model.FrontierEffect.MEDICAL) +
+            w.mods().medical.coerceIn(0, com.deanxworld.domain.creation.ModTarget.MEDICAL.total)
 
     fun index(w: WorldView): Int {
         if (!known(w)) return 0

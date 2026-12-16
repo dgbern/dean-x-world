@@ -47,6 +47,12 @@ class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val session = WorldSession(worldRepository, engine, Clock.SYSTEM, commandRepository, prophet, chatRepository)
 
+    /** Phase 8A: the island reports its green canopy share; written under the world lock so no tick overwrites it. */
+    suspend fun reportCanopy(permille: Int) = session.locked {
+        worldRepository.setCanopy(permille)
+        worldRepository.loadSnapshot()?.let { s -> world.value?.let { cur -> if (cur.world.canopyPermille != s.world.canopyPermille) world.value = cur.copy(world = cur.world.copy(canopyPermille = s.world.canopyPermille)) } }
+    }
+
     /** The latest world, shared by every screen. Updated by whoever runs a use case. */
     val world = MutableStateFlow<WorldSnapshot?>(null)
 

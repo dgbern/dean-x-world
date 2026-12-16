@@ -18,6 +18,8 @@ data class ThingCard(
     val workCommandId: Long? = null,
     /** Phase 6A: the Library (and the Museum) open the unified Knowledge Archive. */
     val opensArchive: Boolean = false,
+    /** Phase 8A: "C:<id>" or "T:<id>": the creation or terrain project whose Story & Design Note can be read (8B). */
+    val noteRef: String? = null,
 )
 
 object Inspect {
@@ -69,7 +71,7 @@ object Inspect {
         Kind.PIER -> if (s.title.startsWith("Concrete")) "MARITIME_ENGINEERING" else "BOATBUILDING"
         Kind.RUNWAY, Kind.CONTROL_TOWER, Kind.HANGAR -> "AVIATION"
         Kind.TRAM_STOP -> "ELECTRIC_TRAMS"
-        Kind.TREE, Kind.LANDMARK, Kind.SITE -> null
+        Kind.TREE, Kind.LANDMARK, Kind.SITE, Kind.CREATION, Kind.TERRAIN -> null
     }
 
     /** Which roles look after this kind of place. */
@@ -105,6 +107,7 @@ object Inspect {
         works: Map<Long, LandmarkWork>,
         progress: (Long) -> Float,
     ): ThingCard {
+        if (s.kind == Kind.CREATION || s.kind == Kind.TERRAIN) return freeWillCard(s, snap, progress)
         val rows = ArrayList<Pair<String, String>>()
         val tech = techOf(s, town)?.let { TechCatalog.byId[it] }
         val citizens = snap.citizens.associateBy { it.id }
@@ -241,6 +244,48 @@ object Inspect {
                 if (civic.works.any { it.name == r.to }) rows += "Built for" to "${r.to}, a town across the river"
             }
         }
+    }
+
+    /** Phase 8A: a citizen-conceived creation or terrain project. */
+    fun freeWillCard(s: Structure, snap: WorldSnapshot, progress: (Long) -> Float): ThingCard {
+        val y = { ms: Long -> com.deanxworld.domain.engine.TimeScale.formatWorld(ms) }
+        val rows = ArrayList<Pair<String, String>>()
+        val cs = snap.creations
+        s.creationId?.let { id -> cs.creations.firstOrNull { it.id == id } }?.let { c ->
+            rows += "Origin" to c.originSource.label
+            rows += "Kind" to c.kind.label
+            rows += "Designers" to c.designers
+            c.lineage?.let { rows += "Lineage" to it }
+            c.linkedDiscoveryId?.let { d -> rows += "Discovery" to (com.deanxworld.domain.catalog.FrontierCatalog.node(d)?.name ?: d) }
+            (c.inspiration ?: c.inspirationSummary)?.let { rows += "Inspiration" to it }
+            if (c.rules.isNotEmpty()) rows += "Rules" to c.rules.joinToString("; ") { it.describe() }
+            rows += "Palette" to "${c.blueprint.palette.label} · ${c.blueprint.footprintW}×${c.blueprint.footprintH} tiles · ${c.blueprint.primitives.size} shapes"
+            if (c.status == com.deanxworld.domain.model.CreationStatus.BUILDING) {
+                rows += "Progress" to "${((c.projectId?.let(progress) ?: 0f) * 100).toInt()}% built" + if (c.attempt > 1) " · attempt ${c.attempt}" else ""
+                rows += "Proposed" to y(c.proposedAtWorldMs)
+            } else {
+                c.completedAtWorldMs?.let { rows += "Completed" to y(it) }
+                if (c.attempt > 1) rows += "Built on" to "attempt ${c.attempt}: the people learned from the first try"
+            }
+            if (c.version > 1) rows += "Renewed" to "version ${c.version} of this lot"
+            cs.terrain.firstOrNull { it.creationId == c.id }?.let { rows += "Grounds" to "${it.kind.label}, about ${it.tiles} tiles" }
+            return ThingCard(c.title + if (s.scaffold) " (rising)" else "", c.summary.substringAfter(": "), rows, noteRef = "C:${c.id}")
+        }
+        s.terrainId?.let { id -> cs.terrain.firstOrNull { it.id == id } }?.let { t ->
+            rows += "Origin" to t.originSource.label
+            rows += "Kind" to "${t.kind.label} (additive: the island beneath is unchanged)"
+            rows += "Size" to "about ${t.tiles} tiles"
+            rows += "Designers" to t.designers
+            t.inspirationSummary?.let { rows += "Inspiration" to it }
+            if (t.rules.isNotEmpty()) rows += "Rules" to t.rules.joinToString("; ") { it.describe() }
+            if (t.status == com.deanxworld.domain.model.CreationStatus.BUILDING) {
+                rows += "Progress" to "${((t.projectId?.let(progress) ?: 0f) * 100).toInt()}% shaped" + if (t.attempt > 1) " · season ${t.attempt}" else ""
+            } else t.completedAtWorldMs?.let { rows += "Completed" to y(it) }
+            t.creationId?.let { cid -> cs.creations.firstOrNull { it.id == cid } }?.let { rows += "Part of" to it.title }
+            rows += "Safety" to "Kept clear of the Sacred Mask and the shipping lanes"
+            return ThingCard(t.name, t.kind.label, rows, noteRef = "T:${t.id}")
+        }
+        return ThingCard(s.title, s.detail, listOf("Origin" to "Citizen-Conceived"))
     }
 
     private val BEAUTY_KINDS = setOf(

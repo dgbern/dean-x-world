@@ -39,6 +39,11 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
                 ),
                 frontier = loadFrontier(),
                 expeditions = db.expeditionDao().recent(com.deanxworld.domain.model.Expedition.KEEP).map { it.toDomain() },
+                creations = com.deanxworld.domain.model.CreationState(
+                    db.creationDao().creations().map { it.toDomain() },
+                    db.creationDao().terrain().mapNotNull { it.toDomain() },
+                    db.creationDao().culture().map { it.toDomain() },
+                ),
             )
         }
         cache = loaded
@@ -115,6 +120,9 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
             db.frontierDao().deleteAll()
             db.expeditionDao().deleteAll()
             db.bulletinDao().deleteAll()
+            db.creationDao().deleteCreations()
+            db.creationDao().deleteTerrain()
+            db.creationDao().deleteCulture()
             db.projectDao().deleteAll()
             db.citizenDao().deleteAll()
             db.techDao().deleteAll()
@@ -152,11 +160,41 @@ class WorldRepositoryImpl(private val db: AppDatabase) : WorldRepository {
             db.expeditionDao().upsertAll(exp.map { it.toEntity() })
             db.expeditionDao().pruneTo(com.deanxworld.domain.model.Expedition.KEEP)
         }
+        // Phase 8A: only rows this advance created or changed (a few at most; notes are written separately).
+        val pc = cache?.creations
+        val cs = snapshot.creations
+        fun <T> changed(now: List<T>, before: List<T>?): List<T> = if (before == null) now else HashSet(before).let { old -> now.filter { it !in old } }
+        changed(cs.creations, pc?.creations).takeIf { it.isNotEmpty() }?.let { l -> db.creationDao().upsertCreations(l.map { it.toEntity() }) }
+        changed(cs.terrain, pc?.terrain).takeIf { it.isNotEmpty() }?.let { l -> db.creationDao().upsertTerrain(l.map { it.toEntity() }) }
+        changed(cs.culture, pc?.culture).takeIf { it.isNotEmpty() }?.let { l -> db.creationDao().upsertCulture(l.map { it.toEntity() }) }
         if (newEvents.isNotEmpty()) db.simEventDao().insertAll(newEvents.map { it.toEntity() })
         if (newTrials.isNotEmpty()) db.prototypeTrialDao().insertAll(newTrials.map { it.toEntity() })
         // Phase 3: cap the logs so they never grow without bound.
         if (newEvents.isNotEmpty()) db.simEventDao().pruneTo(EVENT_CAP)
         if (newTrials.isNotEmpty()) db.prototypeTrialDao().pruneTo(TRIAL_CAP)
+    }
+
+    override suspend fun saveCreationNote(kind: String, id: Long, markdown: String) {
+        when (kind) {
+            "C" -> db.creationDao().setCreationNote(id, markdown)
+            "T" -> db.creationDao().setTerrainNote(id, markdown)
+            else -> db.creationDao().setCultureNote(id, markdown)
+        }
+        cache = cache?.let { c ->
+            val cs = c.creations
+            c.copy(creations = when (kind) {
+                "C" -> cs.copy(creations = cs.creations.map { if (it.id == id) it.copy(cachedNoteMarkdown = markdown) else it })
+                "T" -> cs.copy(terrain = cs.terrain.map { if (it.id == id) it.copy(cachedNoteMarkdown = markdown) else it })
+                else -> cs.copy(culture = cs.culture.map { if (it.id == id) it.copy(cachedNoteMarkdown = markdown) else it })
+            })
+        }
+    }
+
+    override suspend fun setCanopy(permille: Int) {
+        val v = permille.coerceIn(0, 1000)
+        if (cache?.world?.canopyPermille == v) return
+        db.creationDao().setCanopy(v)
+        cache = cache?.let { it.copy(world = it.world.copy(canopyPermille = v)) }
     }
 
     override suspend fun bulletinArticle(periodKey: String) = db.bulletinDao().get(periodKey)?.let {

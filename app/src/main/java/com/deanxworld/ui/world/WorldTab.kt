@@ -73,6 +73,8 @@ fun WorldTab(
     landmarkWorks: Map<Long, LandmarkWork> = emptyMap(),
     remodels: List<com.deanxworld.domain.model.BuildingRemodel> = emptyList(),
     onOpenArchive: () -> Unit = {},
+    onCanopy: (Int) -> Unit = {},
+    onReadNote: ((String) -> Unit)? = null,
 ) {
     val seed = snapshot.world.rngSeed
     // Island once per world; town only when its coarse inputs change; plans whenever the world ticks.
@@ -90,6 +92,8 @@ fun WorldTab(
                 StaticLayer.of(town, baked.w, baked.h, inputs.scale == ScaleStyle.MONUMENTAL))
         }
     }
+    // Phase 8A: tell the people how green the island is, so free will steers toward green renewal near the floor.
+    LaunchedEffect(built) { built?.town?.freeWill?.canopyPermille?.let { if (it != snapshot.world.canopyPermille) onCanopy(it) } }
     val roaming = remember { Roaming() }
     val scene by produceState<IslandScene?>(null, built, snapshot) {
         val b = built ?: return@produceState
@@ -165,7 +169,7 @@ fun WorldTab(
                     val card = remember(p, snapshot, sc, landmarkWorks) {
                         Inspect.card(p.structure, sc.town, snapshot, sc.plans, landmarkWorks) { progress[it] ?: 0f }
                     }
-                    ThingCardView(card, onOpenWork, onOpenArchive, { picked = null }, mod)
+                    ThingCardView(card, onOpenWork, onOpenArchive, { picked = null }, mod, onReadNote)
                 }
                 is Picked.Vehicle -> VehicleCard(p.mover, { picked = null }, mod)
             }
@@ -261,6 +265,16 @@ private fun CitizenCard(
             val b = snapshot.citizens.firstOrNull { it.id == c.parentCitizenBId }?.fullName
             if (a != null || b != null) Text("Trained by ${listOfNotNull(a, b).joinToString(" and ")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        // Phase 8A: specialty titles the people invented, passed down through mentorship; and guilds.
+        if (c != null) {
+            val culture = snapshot.creations.culture.filter { it.status == com.deanxworld.domain.model.CreationStatus.STANDING }
+            culture.filter { it.type == com.deanxworld.domain.model.CultureEntityType.PROFESSION && it.holderId == c.id }.forEach {
+                Text("Holds the title: ${it.name}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            }
+            culture.firstOrNull { it.type == com.deanxworld.domain.model.CultureEntityType.GUILD && it.roleId == c.roleId }?.let {
+                Text("Member of the ${it.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (c != null && snapshot.civic.government?.leaderId == c.id) {
             Text("${snapshot.civic.government!!.form.leaderTitle} of the island", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         }
@@ -295,7 +309,10 @@ private fun CitizenCard(
 }
 
 @Composable
-private fun ThingCardView(card: com.deanxworld.ui.world.island.ThingCard, onOpenWork: (Long) -> Unit, onOpenArchive: () -> Unit, onClose: () -> Unit, modifier: Modifier) {
+private fun ThingCardView(
+    card: com.deanxworld.ui.world.island.ThingCard, onOpenWork: (Long) -> Unit, onOpenArchive: () -> Unit, onClose: () -> Unit, modifier: Modifier,
+    onReadNote: ((String) -> Unit)? = null,
+) {
     InspectorShell(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -315,6 +332,10 @@ private fun ThingCardView(card: com.deanxworld.ui.world.island.ThingCard, onOpen
         }
         if (card.opensArchive) {
             FilledTonalButton(onClick = onOpenArchive, modifier = Modifier.padding(top = 6.dp)) { Text("Open the Knowledge Archive") }
+        }
+        // Phase 8A hook, opened in 8B: the creation's Story & Design Note.
+        if (card.noteRef != null && onReadNote != null) {
+            FilledTonalButton(onClick = { onReadNote(card.noteRef) }, modifier = Modifier.padding(top = 6.dp)) { Text("Read Story & Design Note (Gemini)") }
         }
     }
 }

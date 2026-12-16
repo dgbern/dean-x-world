@@ -212,3 +212,40 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         )
     }
 }
+
+/**
+ * Phase 8A: free will. Three new tables and four world_state columns, nothing else: no rows are
+ * created here (the people conceive their first project at a later review, not on migration).
+ * The Phase 8B columns (originSource, inspirationSummary, cachedNoteMarkdown) are nullable, so 8B
+ * needs no migration of its own.
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `mapVisualRevision` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `systemMods` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `canopyPermille` INTEGER NOT NULL DEFAULT -1")
+        db.execSQL("ALTER TABLE `world_state` ADD COLUMN `lastFreeWillWorldMs` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `custom_creation` (`id` INTEGER NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                "`summary` TEXT NOT NULL, `blueprintJson` TEXT NOT NULL, `rulesJson` TEXT NOT NULL, `status` TEXT NOT NULL, " +
+                "`projectId` INTEGER, `designers` TEXT NOT NULL, `lineage` TEXT, `inspiration` TEXT, `linkedDiscoveryId` TEXT, " +
+                "`proposedAtWorldMs` INTEGER NOT NULL, `completedAtWorldMs` INTEGER, `attempt` INTEGER NOT NULL, `version` INTEGER NOT NULL, " +
+                "`siteKey` TEXT, `originSource` TEXT, `inspirationSummary` TEXT, `cachedNoteMarkdown` TEXT, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_creation_status` ON `custom_creation` (`status`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `terrain_mod` (`id` INTEGER NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`status` TEXT NOT NULL, `projectId` INTEGER, `tiles` INTEGER NOT NULL, `rulesJson` TEXT NOT NULL, `siteKey` TEXT, " +
+                "`creationId` INTEGER, `designers` TEXT NOT NULL, `proposedAtWorldMs` INTEGER NOT NULL, `completedAtWorldMs` INTEGER, " +
+                "`attempt` INTEGER NOT NULL, `originSource` TEXT, `inspirationSummary` TEXT, `cachedNoteMarkdown` TEXT, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_terrain_mod_status` ON `terrain_mod` (`status`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `custom_culture_entity` (`id` INTEGER NOT NULL, `type` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`description` TEXT NOT NULL, `rulesJson` TEXT NOT NULL, `status` TEXT NOT NULL, `projectId` INTEGER, `founder` TEXT NOT NULL, " +
+                "`roleId` TEXT, `holderId` INTEGER, `holderName` TEXT, `foundedAtWorldMs` INTEGER NOT NULL, `lastHeldWorldMs` INTEGER NOT NULL, " +
+                "`creationId` INTEGER, `originSource` TEXT, `inspirationSummary` TEXT, `cachedNoteMarkdown` TEXT, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_culture_entity_status` ON `custom_culture_entity` (`status`)")
+    }
+}

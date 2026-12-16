@@ -80,6 +80,9 @@ object Bake {
             }
         }
 
+        // Phase 8A: terrain projects, painted over the generated island (which itself never changes).
+        town.freeWill?.patches?.forEach { patch -> paintPatch(px, w, h, map, patch) }
+
         // Roads, two pixels wide for dirt paths and the full tile for stone, with bridges over rivers.
         val stone = town.roadType == RoadType.STONE
         val roadSet = HashSet<Int>()
@@ -108,6 +111,45 @@ object Bake {
             }
         }
         return Baked(w, h, px, shimmer.toFloatArray())
+    }
+
+    private fun paintPatch(px: IntArray, w: Int, h: Int, map: IslandMap, p: TerrainPatch) {
+        val set = p.tiles.toHashSet()
+        val seed = map.seed
+        for (t in p.tiles) {
+            val tx = t % map.w
+            val ty = t / map.w
+            fun edge(dx: Int, dy: Int) = (ty + dy) * map.w + (tx + dx) !in set
+            val rim = edge(1, 0) || edge(-1, 0) || edge(0, 1) || edge(0, -1)
+            for (py in 0 until TILE_PX) for (pxi in 0 until TILE_PX) {
+                val x = tx * TILE_PX + pxi
+                val y = ty * TILE_PX + py
+                if (x !in 0 until w || y !in 0 until h) continue
+                val n = Hash.of(seed, x, y + 7000)
+                val r = ((n ushr 20) and 0xFF).toInt()
+                val c = if (p.building) when (p.kind) {
+                    com.deanxworld.domain.creation.TerrainKind.CANAL, com.deanxworld.domain.creation.TerrainKind.ECO_PARK,
+                    com.deanxworld.domain.creation.TerrainKind.BIOME_GARDEN -> if (r < 40) 0xFF6B4524.toInt() else 0xFF8A5C30.toInt()
+                    else -> if ((pxi == 0 || py == 0) && r < 120) 0xFFE6B341.toInt() else if (r < 60) 0xFF8FB2C8.toInt() else 0xFF6E9AB8.toInt()
+                } else when (p.kind) {
+                    com.deanxworld.domain.creation.TerrainKind.RECLAMATION ->
+                        if (rim && r < 140) SAND[(n and 1).toInt()] else if (r < 4) 0xFFF2E58C.toInt() else GRASS[((n ushr 33) % 3).toInt()]
+                    com.deanxworld.domain.creation.TerrainKind.ISLET ->
+                        if (rim) SAND[(n and 1).toInt()] else if (r < 30) FOREST[0] else GRASS[((n ushr 33) % 3).toInt()]
+                    com.deanxworld.domain.creation.TerrainKind.SEA_WALL ->
+                        if (py == 0 || pxi == 0) 0xFF8F8B82.toInt() else if (r < 30) 0xFFCFCABE.toInt() else 0xFFBDB7AA.toInt()
+                    com.deanxworld.domain.creation.TerrainKind.FLOATING_PLATFORM ->
+                        if (py == 3) 0xFF6B4524.toInt() else if (pxi % 2 == 0) 0xFF9A6A3A.toInt() else 0xFF8A5C30.toInt()
+                    com.deanxworld.domain.creation.TerrainKind.CANAL ->
+                        if (rim && (pxi == 0 || pxi == 3 || py == 0 || py == 3) && r < 200) 0xFF8F8B82.toInt() else RIVER[((n ushr 33) % 3).toInt()]
+                    com.deanxworld.domain.creation.TerrainKind.ECO_PARK ->
+                        if (rim && (pxi == 0 || py == 0)) 0xFF5AA44A.toInt() else if (r < 8) 0xFFF5D7E3.toInt() else 0xFF84CC62.toInt()
+                    com.deanxworld.domain.creation.TerrainKind.BIOME_GARDEN ->
+                        if (r < 10) 0xFFE86A8A.toInt() else if (r < 18) 0xFFFFE066.toInt() else if (r < 120) 0xFF2E7537.toInt() else 0xFF4E9A3E.toInt()
+                }
+                px[y * w + x] = c
+            }
+        }
     }
 
     @Suppress("unused")

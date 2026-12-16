@@ -208,6 +208,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun dismissNotice() { notice.value = null }
 
+    /** Phase 8A: the island measured its green canopy (per mille); the people steer their free will by it. */
+    fun reportCanopy(permille: Int) {
+        viewModelScope.launch { runCatching { container.reportCanopy(permille) } }
+    }
+
     fun forgetPreference(id: Long) {
         viewModelScope.launch { container.commandRepository.setPreferenceActive(id, false) }
     }

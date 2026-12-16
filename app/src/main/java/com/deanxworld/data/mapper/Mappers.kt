@@ -33,6 +33,7 @@ fun WorldStateEntity.toDomain() = WorldState(
     unlockedMotifs.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
     floraPalettes.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet(),
     mineralBoostUntilWorldMs, lastExpeditionWorldMs,
+    mapVisualRevision, com.deanxworld.domain.creation.SystemMods.decode(systemMods), canopyPermille, lastFreeWillWorldMs,
 )
 fun WorldState.toEntity() = WorldStateEntity(
     1, worldTimeMs, lastRealTimeMs, timeScale, rngSeed, rngState, currentEra, populationCap,
@@ -41,6 +42,7 @@ fun WorldState.toEntity() = WorldStateEntity(
     festivalName, festivalKind, festivalUntilWorldMs,
     unlockedMotifs.sorted().joinToString(","), floraPalettes.sorted().joinToString(","),
     mineralBoostUntilWorldMs, lastExpeditionWorldMs,
+    mapVisualRevision, systemMods.encode(), canopyPermille, lastFreeWillWorldMs,
 )
 
 fun com.deanxworld.data.db.entity.ExpeditionEntity.toDomain() = com.deanxworld.domain.model.Expedition(
@@ -149,3 +151,50 @@ fun com.deanxworld.domain.model.FrontierRecord.toEntity(): com.deanxworld.data.d
     )
 }
 
+
+// ---- Phase 8A: creations, terrain, culture. Blueprints and rules are re-sanitized on every load. ----
+
+private fun origin(s: String?) = com.deanxworld.domain.model.OriginSource.entries.firstOrNull { it.name == s } ?: com.deanxworld.domain.model.OriginSource.LOCAL
+private fun status(s: String) = com.deanxworld.domain.model.CreationStatus.entries.firstOrNull { it.name == s } ?: com.deanxworld.domain.model.CreationStatus.STANDING
+
+fun com.deanxworld.data.db.entity.CustomCreationEntity.toDomain() = com.deanxworld.domain.model.CustomCreation(
+    id = id, kind = com.deanxworld.domain.model.CreationKind.entries.firstOrNull { it.name == kind } ?: com.deanxworld.domain.model.CreationKind.STRUCTURE,
+    title = title, summary = summary,
+    blueprint = com.deanxworld.domain.creation.BlueprintSanitizer.sanitize(blueprintJson, id),
+    rules = com.deanxworld.domain.creation.Rule.decode(rulesJson), status = status(status), projectId = projectId,
+    designers = designers, lineage = lineage, inspiration = inspiration, linkedDiscoveryId = linkedDiscoveryId,
+    proposedAtWorldMs = proposedAtWorldMs, completedAtWorldMs = completedAtWorldMs, attempt = attempt, version = version,
+    siteKey = siteKey, originSource = origin(originSource), inspirationSummary = inspirationSummary, cachedNoteMarkdown = cachedNoteMarkdown,
+)
+
+fun com.deanxworld.domain.model.CustomCreation.toEntity() = com.deanxworld.data.db.entity.CustomCreationEntity(
+    id, kind.name, title, summary, blueprint.toJson(), com.deanxworld.domain.creation.Rule.encode(rules), status.name, projectId,
+    designers, lineage, inspiration, linkedDiscoveryId, proposedAtWorldMs, completedAtWorldMs, attempt, version, siteKey,
+    originSource.name, inspirationSummary, cachedNoteMarkdown,
+)
+
+fun com.deanxworld.data.db.entity.TerrainModEntity.toDomain(): com.deanxworld.domain.model.TerrainMod? {
+    val k = com.deanxworld.domain.creation.TerrainKind.entries.firstOrNull { it.name == kind } ?: return null
+    return com.deanxworld.domain.model.TerrainMod(
+        id, k, name, status(status), projectId, tiles.coerceIn(4, 40), com.deanxworld.domain.creation.Rule.decode(rulesJson), siteKey, creationId,
+        designers, proposedAtWorldMs, completedAtWorldMs, origin(originSource), inspirationSummary, cachedNoteMarkdown, attempt,
+    )
+}
+
+fun com.deanxworld.domain.model.TerrainMod.toEntity() = com.deanxworld.data.db.entity.TerrainModEntity(
+    id, kind.name, name, status.name, projectId, tiles, com.deanxworld.domain.creation.Rule.encode(rules), siteKey, creationId,
+    designers, proposedAtWorldMs, completedAtWorldMs, attempt, originSource.name, inspirationSummary, cachedNoteMarkdown,
+)
+
+fun com.deanxworld.data.db.entity.CustomCultureEntityEntity.toDomain() = com.deanxworld.domain.model.CustomCultureEntity(
+    id = id, type = com.deanxworld.domain.model.CultureEntityType.entries.firstOrNull { it.name == type } ?: com.deanxworld.domain.model.CultureEntityType.TRADITION,
+    name = name, description = description, rules = com.deanxworld.domain.creation.Rule.decode(rulesJson), status = status(status),
+    projectId = projectId, founder = founder, roleId = roleId, holderId = holderId, holderName = holderName,
+    foundedAtWorldMs = foundedAtWorldMs, lastHeldWorldMs = lastHeldWorldMs, creationId = creationId,
+    originSource = origin(originSource), inspirationSummary = inspirationSummary, cachedNoteMarkdown = cachedNoteMarkdown,
+)
+
+fun com.deanxworld.domain.model.CustomCultureEntity.toEntity() = com.deanxworld.data.db.entity.CustomCultureEntityEntity(
+    id, type.name, name, description, com.deanxworld.domain.creation.Rule.encode(rules), status.name, projectId, founder, roleId,
+    holderId, holderName, foundedAtWorldMs, lastHeldWorldMs, creationId, originSource.name, inspirationSummary, cachedNoteMarkdown,
+)

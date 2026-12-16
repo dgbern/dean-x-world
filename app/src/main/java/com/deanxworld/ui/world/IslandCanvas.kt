@@ -119,10 +119,12 @@ class IslandScene(
     }
     val homes: List<Structure> = town.houses
     /** Phase 5.2: remodeled buildings, whose arches and windows glow at night. */
-    val remodeled: List<Structure> = town.structures.filter { it.motif != null }
+    val remodeled: List<Structure> = town.structures.filter { it.motif != null || (it.kind == Kind.CREATION && !it.scaffold) }
     /** Phase 7: plazas where festivals gather and fireworks go up (world px, x y pairs). */
-    val festivalSites: FloatArray = town.grounds.filter { it.kind == com.deanxworld.ui.world.island.GroundKind.PLAZA }.take(4)
-        .flatMap { listOf((it.x0 + it.x1 + 1) * TILE_PX / 2f, (it.y0 + it.y1 + 1) * TILE_PX / 2f) }.toFloatArray()
+    val festivalSites: FloatArray = (town.grounds.filter { it.kind == com.deanxworld.ui.world.island.GroundKind.PLAZA }.take(4)
+        .flatMap { listOf((it.x0 + it.x1 + 1) * TILE_PX / 2f, (it.y0 + it.y1 + 1) * TILE_PX / 2f) } +
+        // Phase 8A: the people's own gathering hubs host festivals too.
+        (town.freeWill?.hubs?.take(8)?.toList() ?: emptyList())).toFloatArray()
 }
 
 private val WATER = Color(0xFF1F4E8C)
@@ -321,6 +323,7 @@ internal fun DrawScope.drawWorld(
         fx?.let { flora(scene, it, vx0, vy0, vx1, vy1) }
         if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[4] += n - probeT; probeT = n }
         traffic?.let { traffic(it, vx0, vy0, vx1, vy1) }
+        scene.town.freeWill?.let { freeWillLive(it, t, vx0, vy0, vx1, vy1) }
         if (FrameProbe.on) { val n = System.nanoTime(); FrameProbe.ns[5] += n - probeT; probeT = n }
         scene.town.inputs.beautifyProjectId?.let { beautifyMarkers(scene, progressOf(it)) }
         smoke(scene, t)
@@ -498,6 +501,7 @@ private fun DrawScope.structure(s: Structure, scene: IslandScene, atlas: SpriteA
     when (s.kind) {
         Kind.PARK -> return
         Kind.MEGASTRUCTURE -> { megastructure(s, t, if (s.scaffold) s.projectId?.let(progressOf) ?: 0f else 1f); return }
+        Kind.TERRAIN -> { if (s.scaffold) dredging(s, t, s.projectId?.let(progressOf) ?: 0f); return }
         else -> {}
     }
     val sp = SpriteFor.of(s, scene.monumental, frame) ?: return
@@ -834,6 +838,7 @@ fun pick(scene: IslandScene, roaming: Roaming, wx: Float, wy: Float, k: Float): 
             Kind.PIER -> Triple(14, 14, -6)
             Kind.RUNWAY -> Triple(96, 14, 0)
             Kind.MEGASTRUCTURE -> Triple(40, 46, 0)
+            Kind.TERRAIN -> Triple(16, 16, -4)
             else -> SpriteFor.of(s, scene.monumental, 0)?.let { Triple(it.w, it.h, 0) } ?: Triple(10, 10, 0)
         }
         val bottom = s.y - lift
@@ -845,4 +850,82 @@ fun pick(scene: IslandScene, roaming: Roaming, wx: Float, wy: Float, k: Float): 
     }
     if (hit != null) return Picked.Thing(hit)
     return roaming.nearest(wx, wy, max(5f, 30f / k))?.let { Picked.Citizen(it.citizenId) }
+}
+
+/**
+ * Phase 8A: what free will adds per frame, bounded: at most 24 accents (rings turn, lanterns sway,
+ * wind vanes spin, ripples spread) and 8 citizen-designed craft gliding along their paths.
+ */
+private fun DrawScope.freeWillLive(fw: com.deanxworld.ui.world.island.FreeWillLayout, t: Float, vx0: Float, vy0: Float, vx1: Float, vy1: Float) {
+    for (a in fw.accents) {
+        if (a.x < vx0 || a.x > vx1 || a.y < vy0 - 20 || a.y > vy1 + 20) continue
+        val c = Color(a.color)
+        val ph = t * 2f + a.phase
+        when (a.kind) {
+            com.deanxworld.domain.creation.AccentKind.RING -> {
+                drawCircle(c.copy(alpha = 0.55f), 2.2f + 0.6f * sin(ph), Offset(a.x, a.y - 2f), style = Stroke(0.6f))
+            }
+            com.deanxworld.domain.creation.AccentKind.LANTERN -> {
+                val sway = sin(ph) * 0.6f
+                drawRect(Color(0xFFFFD27A), Offset(a.x - 0.5f + sway, a.y - 1.5f), Size(1f, 1.2f))
+                drawCircle(Color(0xFFFFD27A).copy(alpha = 0.18f), 2f, Offset(a.x + sway, a.y - 1f))
+            }
+            com.deanxworld.domain.creation.AccentKind.WIND_VANE -> {
+                val hub = Offset(a.x, a.y - 2f)
+                for (b in 0 until 3) {
+                    val ang = ph * 1.6f + b * 2.094f
+                    drawLine(c, hub, hub + Offset(cos(ang) * 2.5f, sin(ang) * 2.5f), 0.5f)
+                }
+            }
+            com.deanxworld.domain.creation.AccentKind.RIPPLE -> {
+                val r = (ph % 3f) * 1.3f
+                drawCircle(Color(0xFFB9DDF2).copy(alpha = (0.5f - r / 8f).coerceIn(0f, 1f)), r + 0.5f, Offset(a.x, a.y), style = Stroke(0.4f))
+            }
+        }
+    }
+    for (c in fw.crafts) {
+        val p = c.path
+        if (p.size < 4) continue
+        val segs = p.size / 2
+        val u = ((t * 0.05f + c.phase * 0.137f) % 1f) * if (c.kind.air) segs.toFloat() else 2f
+        val x: Float
+        val y: Float
+        if (c.kind.air) {
+            val i = u.toInt() % segs
+            val j = (i + 1) % segs
+            val f = u - u.toInt()
+            x = p[i * 2] + (p[j * 2] - p[i * 2]) * f
+            y = p[i * 2 + 1] + (p[j * 2 + 1] - p[i * 2 + 1]) * f
+        } else {
+            val f = if (u < 1f) u else 2f - u
+            x = p[0] + (p[2] - p[0]) * f
+            y = p[1] + (p[3] - p[1]) * f
+        }
+        if (x < vx0 || x > vx1 || y < vy0 - 30 || y > vy1) continue
+        when (c.kind) {
+            com.deanxworld.domain.creation.CraftKind.AIRSHIP -> {
+                drawOval(Color(0xFFE6B341), Offset(x - 3f, y - 1.5f), Size(6f, 3f))
+                drawRect(Color(0xFF6B4524), Offset(x - 1f, y + 1.5f), Size(2f, 1f))
+            }
+            com.deanxworld.domain.creation.CraftKind.BALLOON -> {
+                drawCircle(Color(0xFFE86A8A), 1.8f, Offset(x, y - 1f))
+                drawRect(Color(0xFF9A6A3A), Offset(x - 0.5f, y + 1f), Size(1f, 1f))
+            }
+            com.deanxworld.domain.creation.CraftKind.CABLE_CAR -> drawRect(Color(0xFFC8613F), Offset(x - 1f, y - 1f), Size(2f, 1.6f))
+            else -> {
+                drawRect(Color(0xFF9A6A3A), Offset(x - 1.5f, y - 0.5f), Size(3f, 1f))
+                drawRect(Color(0xFFF4F1E8), Offset(x - 0.2f, y - 2.2f), Size(0.6f, 1.7f))
+            }
+        }
+    }
+}
+
+/** Phase 8A: a terrain project being staged: a small dredger or crane bobs over it with its progress. */
+private fun DrawScope.dredging(s: Structure, t: Float, p: Float) {
+    val bob = sin(t * 2f + s.x) * 0.4f
+    val x = s.x.toFloat(); val y = s.y - 4f + bob
+    drawRect(Color(0xFFE6B341), Offset(x - 2f, y), Size(4f, 1.5f))
+    drawLine(Color(0xFF3B3F46), Offset(x, y), Offset(x + 2.5f, y - 3f), 0.5f)
+    drawRect(Color(0xFF2A2630).copy(alpha = 0.5f), Offset(x - 3f, y - 5f), Size(6f, 0.8f))
+    drawRect(Color(0xFF4DAA52), Offset(x - 3f, y - 5f), Size(6f * p.coerceIn(0f, 1f), 0.8f))
 }
